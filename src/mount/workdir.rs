@@ -62,26 +62,28 @@ pub fn enter(cwd: &Path) -> Script {
     Script { setup: enter_lines(cwd), cleanup: String::new() }
 }
 
-fn desktop_lines(socket: &str) -> Vec<String> {
+fn desktop_lines(socket: &str, links: bool) -> Vec<String> {
     let stand_in = |name: &str, request: &str, args: &str| {
         let line = format!("exec \"$CLAUDETTE_HELPER\" __helper {request} {}{args}", shell_quote(socket));
         format!("printf '%s\\n' '#!/bin/sh' {} >\"$T.bin/{name}\" || exit 1", shell_quote(&line))
     };
-    vec![
-        "mkdir -m 700 \"$T.bin\" || exit 1".to_owned(),
-        stand_in("claudette-browser", "open", " \"$@\""),
-        stand_in("pbcopy", "copy", ""),
-        stand_in("pbpaste", "paste", ""),
-        "chmod 700 \"$T.bin\"/* && export BROWSER=\"$T.bin/claudette-browser\" PATH=\"$T.bin:$PATH\" || exit 1".to_owned(),
-    ]
+    let mut lines = vec!["mkdir -m 700 \"$T.bin\" || exit 1".to_owned(), stand_in("pbcopy", "copy", ""), stand_in("pbpaste", "paste", "")];
+    if links {
+        lines.extend([stand_in("claudette-browser", "open", " \"$@\""), stand_in("xdg-open", "open", " \"$@\"")]);
+    }
+    lines.push("chmod 700 \"$T.bin\"/* && export PATH=\"$T.bin:$PATH\" || exit 1".to_owned());
+    if links {
+        lines.push("export BROWSER=\"$T.bin/claudette-browser\"".to_owned());
+    }
+    lines
 }
 
-pub fn enter_with_desktop(cwd: &Path, forwards: &Forwards, desktop: &str) -> Script {
+pub fn enter_with_desktop(cwd: &Path, forwards: &Forwards, desktop: &str, links: bool) -> Script {
     let mut setup = vec![
         format!("T={}", run_prefix(&forwards.run)),
         "[ -n \"${CLAUDETTE_HELPER:-}\" ] || { echo 'claudette: no helper to reach the local machine' >&2; exit 1; }".to_owned(),
     ];
-    setup.extend(desktop_lines(desktop));
+    setup.extend(desktop_lines(desktop, links));
     setup.push(enter_lines(cwd));
     let remove: Vec<String> = forwards.list.iter().map(|f| shell_quote(&f.remote)).chain(forwards.files.iter().map(|f| shell_quote(&f.remote))).collect();
     let mut cleanup = vec!["rm -rf \"$T.bin\"".to_owned()];
@@ -101,7 +103,7 @@ const MACOS_PROFILE: &str = r#"(version 1)
 const MOUNT_ENDED: &str = "'claudette: a mount of this machine ended on the remote machine (sshfs exited); claude can no longer read the project or save its transcript there'";
 
 pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
-    let Delivered { sftp, user, sessions, plugins, config, desktop, .. } = delivered;
+    let Delivered { sftp, user, sessions, plugins, config, desktop, links, .. } = delivered;
     let work = format!("\"$HOME\"/{}", shell_quote(&remote_workdir(cwd)));
     let temp = run_prefix(&forwards.run);
     let mut setup = vec![
@@ -113,7 +115,7 @@ pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
         "mkdir -p \"$W\" \"$HOME/.claude\" || exit 1".to_owned(),
         "mkdir -m 700 \"$T.inbox\" && export CLAUDE_CODE_TMPDIR=\"$T.inbox\" || exit 1".to_owned(),
     ];
-    setup.extend(desktop_lines(desktop));
+    setup.extend(desktop_lines(desktop, *links));
     setup.push("mkdir -m 700 \"$T.laptop\" \"$T.config\" || exit 1".to_owned());
     for (file, name) in [(&config.settings, "settings.json"), (&config.keybindings, "keybindings.json")] {
         if let Some(file) = file {

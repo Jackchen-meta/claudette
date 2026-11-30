@@ -413,14 +413,14 @@ describe("plugins: Claude Code's own installer, working on the local machine's s
   });
 });
 
-const fakeBrave = (version: string, route: "proxy" | "direct") => `#!/usr/bin/env bun
+const fakeFirefox = (route: "proxy" | "direct") => `#!/usr/bin/env bun
 const net = require("node:net");
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("Brave Browser ${version}"); process.exit(0); }
-const profile = args.find((a) => a.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
-const prefs = JSON.parse(fs.readFileSync(profile + "/Default/Preferences", "utf8"));
-const port = Number(args.find((a) => a.startsWith("--proxy-server=")).split(":").pop());
+const proxyServer = args.find((a) => a.startsWith("--proxy-server="));
+const profile = proxyServer ? null : args[args.indexOf("--profile") + 1];
+const prefs = profile ? Object.fromEntries([...fs.readFileSync(profile + "/user.js", "utf8").matchAll(/user_pref\\("([^"]+)", (.*)\\);/g)].map((m) => [m[1], JSON.parse(m[2])])) : {};
+const port = proxyServer ? Number(proxyServer.split(":").pop()) : prefs["network.proxy.socks_port"];
 const get = (url) => {
   const { promise, resolve } = Promise.withResolvers();
   const direct = ${route === "direct"};
@@ -441,75 +441,152 @@ const get = (url) => {
 let response = await get(new URL(args.at(-1)));
 const location = /^Location: (.*)$/im.exec(response);
 if (location) response = await get(new URL(location[1].trim()));
-fs.writeFileSync(process.env.FAKE_BROWSER_OUT, JSON.stringify({ args, tz: process.env.TZ, webrtc: prefs.webrtc?.ip_handling_policy, page: response.split("\\r\\n\\r\\n").slice(1).join("") || response }));
+fs.writeFileSync(process.env.FAKE_BROWSER_OUT, JSON.stringify({ args, tz: process.env.TZ, prefs, persona: process.env.CAMOU_CONFIG ? JSON.parse(process.env.CAMOU_CONFIG) : null, fonts: process.env.FONTCONFIG_FILE ? fs.readFileSync(process.env.FONTCONFIG_FILE, "utf8") : null, page: response.split("\\r\\n\\r\\n").slice(1).join("") || response }));
 `;
-const FAKE_BRAVE = fakeBrave("158.1.100.59", "proxy");
+const CONFIG = join(homedir(), ".config/claudette/config.toml");
+const MANAGED = join(homedir(), ".config/claudette/browser/camoufox");
+const installManaged = (route: "proxy" | "direct") => {
+  mkdirSync(MANAGED, { recursive: true });
+  writeFileSync(join(MANAGED, "application.ini"), "[App]\nVersion=159.0-beta.43\n");
+  writeFileSync(join(MANAGED, "camoufox-bin"), fakeFirefox(route), { mode: 0o755 });
+  for (const group of ["L", "M"]) mkdirSync(join(MANAGED, "fonts", group), { recursive: true });
+  writeFileSync(join(MANAGED, "fonts/groups.json"), JSON.stringify({ readBy: { lin: ["L"], mac: ["M"] } }));
+  mkdirSync(join(MANAGED, "fontconfig/linux"), { recursive: true });
+  writeFileSync(join(MANAGED, "fontconfig/linux/fonts.conf"), '<fontconfig><dir prefix="cwd">fonts</dir></fontconfig>');
+};
+const openLinks = (mode: "managed" | "installed" = "managed") => {
+  mkdirSync(join(homedir(), ".config/claudette"), { recursive: true });
+  writeFileSync(CONFIG, `browser = "${mode}"\n`);
+};
+const resetLinks = () => {
+  rmSync(CONFIG, { force: true });
+  rmSync(MANAGED, { recursive: true, force: true });
+};
 
 describe("links the remote claude opens", () => {
-  test("$BROWSER opens them on the local machine, in a browser whose traffic leaves from the remote machine; other kinds of link are refused", async () => {
+  test("$BROWSER opens them on the local machine, in claudette's managed browser, whose traffic leaves from the remote machine; other kinds of link are refused", async () => {
     const server = installRemoteServer();
     onRemote(`nohup node -e 'require("http").createServer((q, r) => r.end("served-by:" + require("os").hostname() + q.url)).listen(8765, "127.0.0.1")' >/dev/null 2>&1 &`);
     const bin = mkdtempSync(join(tmpdir(), "bin-"));
-    writeFileSync(join(bin, "brave-browser"), FAKE_BRAVE, { mode: 0o755 });
+    installManaged("proxy");
+    openLinks();
     const out = join(bin, "opened.json");
     const dir = project();
     try {
       expect(mcp(dir, "add", "--remote", "-e", "TZ=Pacific/Auckland", "--", "opener", "node", server).code).toBe(0);
       const id = await scenario([
         { tool: "open", input: { url: "http://localhost:8765/callback?code=1" } },
-        { tool: "open", input: { url: "file:///etc/passwd" } },
+        { tool: "open", input: { url: "http://example.com/login" } },
         { text: "{{last_tool_result}}" },
       ]);
       const run = claude(dir, ["-p", `[[scenario:${id}]] open`, "--output-format", "json", "--allowedTools", "mcp__opener__open"], {
         ENABLE_TOOL_SEARCH: "false",
-        PATH: `${bin}:${process.env.PATH}`,
         FAKE_BROWSER_OUT: out,
       });
-      expect(run.result.result, run.out).toMatch(/^status:1\b/);
+      expect(run.result.result, run.out).toMatch(/^status:1 .*plain http/);
       expect(await until(() => existsSync(out), 15_000)).toBe(true);
-      const opened = JSON.parse(readFileSync(out, "utf8")) as { args: string[]; tz: string; webrtc: string; page: string };
+      const opened = JSON.parse(readFileSync(out, "utf8")) as { args: string[]; tz: string; prefs: Record<string, unknown>; persona: Record<string, unknown>; fonts: string; page: string };
       expect(opened.page).toBe(`served-by:${onRemote("hostname")}/callback?code=1`);
-      expect(opened.webrtc).toBe("disable_non_proxied_udp");
-      expect(opened.args.some((a) => a.startsWith("--webrtc-ip-handling-policy"))).toBe(false);
+      expect(opened.prefs["network.proxy.socks_remote_dns"]).toBe(true);
+      expect(opened.prefs["network.proxy.allow_hijacking_localhost"]).toBe(true);
+      expect(opened.prefs["media.peerconnection.ice.proxy_only"]).toBe(true);
       expect(opened.tz).toBe("Pacific/Auckland");
+      expect(opened.persona["navigator.platform"]).toMatch(/^Linux /);
+      expect(opened.persona["navigator.userAgent"]).toMatch(/^Mozilla\/5\.0 \(X11; Linux .*Firefox\//);
+      expect(opened.persona.timezone).toBe("Pacific/Auckland");
+      expect(opened.fonts).toBe(`<fontconfig><dir>${join(MANAGED, "fonts/L")}</dir></fontconfig>`);
+      expect(opened.prefs["intl.accept_languages"]).toBe("en-US, en");
       expect(opened.args.at(-1)).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}$/);
       expect(await until(() => Bun.spawnSync(["pgrep", "-f", "--", "-D 127.0.0.1:"]).stdout.toString().trim() === "", 5_000)).toBe(true);
       expect(await leftoverSockets()).toBe("0");
     } finally {
+      resetLinks();
       mcp(dir, "remove", "opener");
       onRemote("pkill -f 'listen(8765'");
       rmSync(bin, { recursive: true, force: true });
     }
   });
 
-  test("a browser that skips the remote machine's connection gets no link, and one too old to be held to it is not started", async () => {
+  test("until links are set to open here they are left to the remote programs; a Firefox that skips the remote machine's connection gets no link, and a missing one opens nothing", async () => {
     const server = installRemoteServer();
     const bin = mkdtempSync(join(tmpdir(), "bin-"));
     const out = join(bin, "opened.json");
     const dir = project();
-    const open = async (script: string) => {
-      writeFileSync(join(bin, "brave-browser"), script, { mode: 0o755 });
+    const takeover = 'echo "BROWSER=${BROWSER:-unset}"; case "$(command -v xdg-open)" in *.bin/xdg-open) echo "xdg-open=claudette" ;; *) echo "xdg-open=own" ;; esac';
+    const run = async (steps: Step[]) => {
       rmSync(out, { force: true });
-      const id = await scenario([{ tool: "open", input: { url: "https://example.com/authorize?state=secret" } }, { text: "{{last_tool_result}}" }]);
-      return claude(dir, ["-p", `[[scenario:${id}]] open`, "--output-format", "json", "--allowedTools", "mcp__opener__open"], {
+      const id = await scenario([...steps, { text: "{{last_tool_result}}" }]);
+      return claude(dir, ["-p", `[[scenario:${id}]] go`, "--output-format", "json", "--allowedTools", "mcp__opener__open", "mcp__opener__run"], {
         ENABLE_TOOL_SEARCH: "false",
-        PATH: `${bin}:${process.env.PATH}`,
         FAKE_BROWSER_OUT: out,
       });
     };
+    const open = () => run([{ tool: "open", input: { url: "https://example.com/authorize?state=secret" } }]);
     try {
       expect(mcp(dir, "add", "--remote", "--", "opener", "node", server).code).toBe(0);
-      const direct = await open(fakeBrave("158.1.100.59", "direct"));
+      installManaged("proxy");
+      const unchosen = await run([{ tool: "run", input: { command: takeover } }]);
+      expect(unchosen.result.result, unchosen.out).toBe("BROWSER=unset\nxdg-open=own\n");
+
+      openLinks();
+      const chosen = await run([{ tool: "run", input: { command: takeover } }]);
+      expect(chosen.result.result, chosen.out).toMatch(/^BROWSER=.*claudette-browser\nxdg-open=claudette\n$/);
+
+      installManaged("direct");
+      const direct = await open();
       expect(direct.result.result, direct.out).toMatch(/^status:1 .*did not come through this machine/);
-      const tried = JSON.parse(readFileSync(out, "utf8")) as { args: string[]; page: string };
+      const tried = JSON.parse(readFileSync(out, "utf8"));
       expect(tried.page).toMatch(/^error:/);
       expect(tried.page).not.toContain("example.com");
 
-      const old = await open(fakeBrave("104.1.42.88", "proxy"));
-      expect(old.result.result, old.out).toMatch(/^status:1 .*Brave 104 is older than claudette supports \(105 or later\)/);
-      expect(existsSync(out)).toBe(false);
+      rmSync(MANAGED, { recursive: true, force: true });
+      const gone = await open();
+      expect(gone.result.result, gone.out).toMatch(/^status:1 .*claudette's managed browser isn't downloaded or is out of date; download it with `claudette \+setup`/);
     } finally {
+      resetLinks();
       mcp(dir, "remove", "opener");
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  test("set to the installed browser, a link opens in a new profile of the local machine's default Chromium, through the remote machine, so the remote machine's localhost is reachable; the proxy stops when the session ends", async () => {
+    const server = installRemoteServer();
+    onRemote(`nohup node -e 'require("http").createServer((q, r) => r.end("served-by:" + require("os").hostname() + q.url)).listen(8766, "127.0.0.1")' >/dev/null 2>&1 &`);
+    const bin = mkdtempSync(join(tmpdir(), "bin-"));
+    const out = join(bin, "opened.json");
+    const chrome = join(bin, "chrome");
+    mkdirSync(chrome);
+    writeFileSync(join(chrome, "chrome"), fakeFirefox("proxy"), { mode: 0o755 });
+    writeFileSync(join(chrome, "icudtl.dat"), "");
+    mkdirSync(join(bin, "data/applications"), { recursive: true });
+    writeFileSync(join(bin, "data/applications/stand-in-chrome.desktop"), `[Desktop Entry]\nType=Application\nName=Chrome\nExec=${join(chrome, "chrome")} %U\n`);
+    writeFileSync(join(bin, "xdg-settings"), "#!/bin/sh\necho stand-in-chrome.desktop\n", { mode: 0o755 });
+    openLinks("installed");
+    const dir = project();
+    const link = "http://localhost:8766/callback?code=1";
+    const proxy = () => Bun.spawnSync(["pgrep", "-f", "--", "-D 127.0.0.1:"]).stdout.toString().trim();
+    try {
+      expect(mcp(dir, "add", "--remote", "--", "opener", "node", server).code).toBe(0);
+      const id = await scenario([{ tool: "open", input: { url: link } }, { text: "{{last_tool_result}}" }]);
+      const run = claude(dir, ["-p", `[[scenario:${id}]] open`, "--output-format", "json", "--allowedTools", "mcp__opener__open"], {
+        ENABLE_TOOL_SEARCH: "false",
+        PATH: `${bin}:${process.env.PATH}`,
+        XDG_DATA_HOME: join(bin, "data"),
+        FAKE_BROWSER_OUT: out,
+      });
+      expect(run.result.result, run.out).toMatch(/^status:0/);
+      const opened = JSON.parse(readFileSync(out, "utf8")) as { args: string[]; page: string };
+      expect(opened.page).toBe(`served-by:${onRemote("hostname")}/callback?code=1`);
+      expect(opened.args).toContain("--proxy-bypass-list=<-loopback>");
+      const profile = opened.args.find((a) => a.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length);
+      expect(profile).toMatch(/\.config\/claudette\/browser\/browser-[0-9a-f]{8}-[0-9a-f]{12}$/);
+      expect(JSON.parse(readFileSync(join(profile, "Default/Preferences"), "utf8")).webrtc.ip_handling_policy).toBe("disable_non_proxied_udp");
+      expect(existsSync(MANAGED)).toBe(false);
+      expect(await until(() => proxy() === "", 5_000)).toBe(true);
+    } finally {
+      resetLinks();
+      mcp(dir, "remove", "opener");
+      onRemote("pkill -f 'listen(8766'");
       rmSync(bin, { recursive: true, force: true });
     }
   });
@@ -518,14 +595,15 @@ describe("links the remote claude opens", () => {
     const server = installRemoteServer();
     onRemote(`nohup node -e 'require("http").createServer((q, r) => r.end("served-by:" + require("os").hostname() + q.url)).listen(8765, "127.0.0.1")' >/dev/null 2>&1 &`);
     const bin = mkdtempSync(join(tmpdir(), "bin-"));
-    writeFileSync(join(bin, "brave-browser"), FAKE_BRAVE, { mode: 0o755 });
+    installManaged("proxy");
+    openLinks();
     const dir = project();
     const proxy = () => Bun.spawnSync(["pgrep", "-f", "--", "-D 127.0.0.1:"]).stdout.toString().trim();
     const session = async (name: string, steps: Step[]) => {
       const id = await scenario([...steps, { text: `${name} done` }]);
       return Bun.spawn(["claudette", "-p", `[[scenario:${id}]] go`, "--output-format", "json", "--allowedTools", "mcp__opener__open", "Bash"], {
         cwd: dir,
-        env: { ...process.env, ENABLE_TOOL_SEARCH: "false", PATH: `${bin}:${process.env.PATH}`, FAKE_BROWSER_OUT: join(bin, `${name}.json`) },
+        env: { ...process.env, ENABLE_TOOL_SEARCH: "false", FAKE_BROWSER_OUT: join(bin, `${name}.json`) },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -547,6 +625,7 @@ describe("links the remote claude opens", () => {
         expect(JSON.parse(readFileSync(join(bin, `${name}.json`), "utf8")).page).toBe(`served-by:${onRemote("hostname")}/${name}`);
       }
     } finally {
+      resetLinks();
       mcp(dir, "remove", "opener");
       onRemote("pkill -f 'listen(8765'");
       rmSync(bin, { recursive: true, force: true });
@@ -575,9 +654,15 @@ describe("the remote claude sees no ssh session", () => {
       expect(readFileSync(clipboard, "utf8")).toBe("from-remote");
 
       onRemote(`printf '#!/bin/sh\\necho ssh:$(env | grep -c "^SSH_") browser:\${BROWSER:+set}\\n' > /tmp/env-claude && chmod 755 /tmp/env-claude`);
-      const own = Bun.spawnSync(["claudette", "doctor"], { cwd: dir, env: { ...process.env, ...env, CLAUDETTE_REMOTE_CLAUDE: "/tmp/env-claude" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-      expect(own.stdout.toString(), own.stderr.toString()).toContain("ssh:0 browser:set");
+      const passthrough = () => Bun.spawnSync(["claudette", "doctor"], { cwd: dir, env: { ...process.env, ...env, CLAUDETTE_REMOTE_CLAUDE: "/tmp/env-claude" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const unchosen = passthrough();
+      expect(unchosen.stdout.toString(), unchosen.stderr.toString()).toContain("ssh:0 browser:\n");
+      installManaged("proxy");
+      openLinks();
+      const chosen = passthrough();
+      expect(chosen.stdout.toString(), chosen.stderr.toString()).toContain("ssh:0 browser:set");
     } finally {
+      resetLinks();
       mcp(dir, "remove", "runner");
       onRemote("rm -f /tmp/env-claude");
       rmSync(bin, { recursive: true, force: true });

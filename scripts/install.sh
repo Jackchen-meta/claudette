@@ -14,7 +14,8 @@
 #
 # claudette's settings given as variables (CLAUDETTE_HOST, CLAUDETTE_DETACH_TIMEOUT, …; see
 # docs/configuration.md) are written to ~/.config/claudette/config.toml, unless that file exists.
-# Set them on `sh`, which runs this script, not on `curl`.
+# Set them on `sh`, which runs this script, not on `curl`. In a terminal, claudette then asks the
+# setup questions that are still unanswered, such as whether to open the remote machine's links here.
 set -eu
 
 REPO=oshinop/claudette
@@ -116,8 +117,12 @@ if [ -n "$settings" ]; then
   fi
 fi
 
-installed=$(CLAUDETTE_PREFIX=+ "$bin_dir/claudette" +version) || fail "the installed claudette does not run here"
+prefix=${CLAUDETTE_PREFIX:-+}
+installed=$(CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}version") || fail "the installed claudette does not run here"
 echo "Installed claudette $installed: $bin_dir/claudette -> $lib_dir/claudette-$os-$arch"
+if CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}help" | grep -qF "${prefix}setup"; then
+  CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}setup" --unanswered || true
+fi
 case ":$PATH:" in
   *":$bin_dir:"*) ;;
   *) echo "$bin_dir is not on PATH; add it to your shell's profile." ;;

@@ -1,5 +1,4 @@
 mod args;
-mod browser;
 mod clipboard;
 mod commands;
 mod config;
@@ -19,8 +18,10 @@ mod relay;
 mod run;
 mod sdk;
 mod settings;
+mod setup;
 mod sockets;
 mod ssh;
+mod text;
 mod tools;
 mod tunnel;
 mod update;
@@ -76,6 +77,6 @@ fn main() {
         1
     });
     kill_all_commands();
-    browser::release();
+    viahost::release();
     std::process::exit(code);
 }

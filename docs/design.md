@@ -374,59 +374,29 @@ The helper removes ssh's variables (`SSH_*`) from its environment as it starts, 
 claude, and everything the helper and claude start, sees no ssh session. Claude Code then acts as it
 does at a desk: it opens links with `BROWSER` and, on macOS, copies with `pbcopy` instead of OSC 52.
 
-The run's setup writes three scripts to `$T.bin`, which goes first on `PATH`: `claudette-browser`,
-exported as `BROWSER`, runs `__helper open <socket> <url>`; `pbcopy` and `pbpaste` run
-`__helper copy <socket>` and `__helper paste <socket>`. The socket is forwarded to this machine. A
-request is one line, `open <port> <token> <time zone>`, `copy` (the copied text follows) or
-`paste`, and the answer is `ok` (then the clipboard, for `paste`) or the error, which the helper
-prints before failing. The clipboard here is `pbcopy` and `pbpaste` on macOS, and on Linux
+The run's setup writes scripts to `$T.bin`, which goes first on `PATH`: `pbcopy` and `pbpaste` run
+`__helper copy <socket>` and `__helper paste <socket>`; when `browser` is set, `claudette-browser`,
+exported as `BROWSER`, and `xdg-open` run `__helper open <socket> <url>`. The socket is forwarded to
+this machine. A request is one line, `open <port> <token> <time zone>`, `copy` (the copied text
+follows) or `paste`, and the answer is `ok` (then the clipboard, for `paste`) or the error, which the
+helper prints before failing. The clipboard here is `pbcopy` and `pbpaste` on macOS, and on Linux
 wl-clipboard in a Wayland session or xclip or xsel in an X11 one.
 
-Only `http` and `https` links open, and the link itself never reaches this machine. The helper
-listens on a free port of the remote machine's `127.0.0.1` and sends that port, a random 32-digit
-token and the remote machine's time zone (from `TZ`, `/etc/localtime` or `/etc/timezone`, else
-UTC); this machine opens `http://127.0.0.1:<port>/<token>` in the browser. Only a browser whose
-traffic, loopback included, goes through the remote machine reaches that address, and the helper
-answers it with a redirect to the link. If no browser asks within 30 seconds, the helper fails, so a
-browser that ignores the proxy, whether by its version, a policy or another instance taking the
-window, never gets the link.
+Opening the link is [viahost](https://github.com/oshinop/viahost)'s, which claudette uses as a
+library: the helper runs its remote side on the forwarded socket, and claudette serves its local
+side, with the profiles in `~/.config/claudette/browser`. The window goes online through `ssh -D` to
+the remote machine, so sshd there has to allow TCP forwarding. With `managed` the window is
+viahost's managed browser, Camoufox at the release viahost pins, which `claudette +setup` has viahost
+download, fetching only the files this machine uses and checking them against the digest viahost carries; it presents a made-up computer for each
+remote machine (viahost's design describes how it is drawn). When claudette moves to a newer pin,
+`+setup --unanswered`, which the install script and `+update` run, downloads it, in a terminal. With `installed` it is the installed browser: a new profile of the default browser, started
+with only its proxy and WebRTC settings. Opening a link never asks anything.
 
-Here the link opens in Firefox 148 or later, or else Brave 105 or later, as `--version` reports
-them; Chrome, Edge and Chromium aren't used, since they can't give the window a fingerprint of its
-own, and Firefox before 148 lacks some of the protections below. Each browser has a profile for
-each remote host in `~/.config/claudette/browser/<browser>-<host>`, where `<host>` is the first 12
-hex digits of the host's SHA-256. The browser goes online through `ssh -N -D` to that host: a
-SOCKS5 proxy on a loopback port kept in the profile (`claudette-proxy-port`), since a running
-browser keeps the proxy it started with. While the browser isn't running, each start takes a new
-port that no other host's profile holds. A running proxy is reused only while the process in
-`claudette-proxy-pid` is still the ssh forwarding that port to that host. The ssh connection is its
-own rather than the shared one, and never prompts.
-
-Firefox gets its settings through `user.js`: remote DNS through the proxy, its own DNS lookups and
-DNS over HTTPS off, the proxy for `localhost`, no direct failover and no proxy bypass for its own
-requests (`network.proxy.allow_bypass`), WebRTC limited to the proxy with no host addresses,
-prefetching, HTTP/3 and telemetry off, and its crash reporter disabled. Brave sends loopback
-addresses through the proxy too (`--proxy-bypass-list=<-loopback>`), leaves names to the remote
-machine and fails any name it would resolve itself (`--host-resolver-rules=MAP * ~NOTFOUND`), with
-QUIC, background networking, component updates, sync, crash reports, Cast discovery, its updater
-and its Tor client off. Its WebRTC is limited to the proxy through `webrtc.ip_handling_policy` in
-the profile's `Default/Preferences`, written before each start: Brave ignores Chromium's
-`--webrtc-ip-handling-policy`, and with that switch present it ignores the preference too.
-
-Each profile gets a random seed (`claudette-seed`) on first use, and takes from it a window size,
-which is also the screen size sites see, and, in Firefox, a processor count no higher than this
-machine's. Both browsers report the remote machine's time zone and `en-US`. Firefox runs its
-fingerprinting protection (`privacy.fingerprintingProtection`) with canvas and WebGL readouts
-randomized, the GPU's name replaced by a constant and the screen reported as the window; Brave
-randomizes canvas, WebGL, audio, processor count and screen size itself, but shows the GPU's name.
-WebRTC stays available in both, so its absence doesn't mark the window.
-
-The settings a browser was started with are kept in its profile (`claudette-launch`). When the
-browser is already running with other settings, such as an earlier claudette's or an earlier time
-zone of the remote machine, the link isn't opened and the error asks to quit that browser first.
-Every session that opens a link records itself in the profile (`claudette-sessions/<pid>`) under a
-lock, held while the proxy starts and the browser launches; the proxy stops when the last of them
-ends, and the next link starts it again.
+`+setup` treats a key that is in neither `config.toml` nor a `CLAUDETTE_*` variable as unanswered;
+every answer, `none` included, is written, so a question once answered is never asked again by
+`--unanswered`. The install script and `+update` run the new build's `+setup --unanswered`, which
+asks only those in a terminal and otherwise prints which are unanswered. `+setup` edits the file with
+`toml_edit`, changing only the values whose answers changed and keeping their comments.
 
 ## SDK relay
 

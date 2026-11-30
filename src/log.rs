@@ -32,8 +32,12 @@ pub fn warn(message: &str) {
 pub fn stderr_line(line: &str) {
     match HELD.lock().unwrap().as_mut() {
         Some(held) => held.push(line.to_owned()),
-        None => eprintln!("{line}"),
+        None => write_stderr(line),
     }
+}
+
+fn write_stderr(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 pub fn hold_warnings() -> HeldWarnings {
@@ -46,7 +50,7 @@ pub struct HeldWarnings;
 impl Drop for HeldWarnings {
     fn drop(&mut self) {
         for line in HELD.lock().unwrap().take().unwrap_or_default() {
-            eprintln!("{line}");
+            write_stderr(&line);
         }
     }
 }

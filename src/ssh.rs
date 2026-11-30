@@ -130,6 +130,7 @@ mod tests {
             forward_claude_env: true,
             log_file: None,
             detach_timeout: 60,
+            browser: None,
         }
     }
 

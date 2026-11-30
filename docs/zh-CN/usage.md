@@ -53,9 +53,17 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 <a id="links-and-the-clipboard"></a>
 ## 链接和剪贴板
 
-远程机器上的程序通过 `$BROWSER` 打开链接时（例如 Claude Code 通过 `/mcp` 登录用 `--remote` 添加的服务器），链接会在本地机器上打开，所在的独立浏览器窗口经由远程机器联网：该窗口中的 `localhost` 是远程机器的，域名在远程机器上解析，网站看到的是远程机器的地址。claudette 使用 148 或更高版本的 Firefox，否则使用 105 或更高版本的 Brave，并在 `~/.config/claudette/browser` 中为每台远程机器准备单独的配置文件，因此该窗口不带你日常浏览器的 Cookie 或扩展。每台远程机器的窗口还拥有自己的指纹：随机的窗口和屏幕大小，在 Firefox 中还有随机的处理器数量以及被打乱的 canvas 和图形读出，时区取远程机器的时区，语言为 `en-US`。不使用 Chrome、Edge 和 Chromium，因为无法让它们拥有自己的指纹。只会打开 `http` 和 `https` 链接。只要还有在该远程机器上打开过链接的会话在运行，窗口就可以访问远程机器。
+远程机器上的程序打开链接时（例如 Claude Code 登录用 `--remote` 添加的服务器），claudette 可以在本机打开它。`claudette +setup` 会问你在哪里打开（即 [`browser`](configuration.md#configure) 设置）：
 
-窗口只有经由远程机器来请求链接之后，才会拿到该链接。如果没有安装 Firefox 或 Brave、浏览器版本太旧、没有经由远程机器联网，或者仍以其他设置运行，就什么也不打开，打开链接的程序会收到说明原因的错误。
+- 在 claudette 的托管浏览器中打开，这是推荐的选择：一个基于 Firefox 的单独浏览器，经由远程机器联网。它为每台远程机器向网站呈现一台虚构的普通电脑，网站看到的是远程机器的地址和那里的一个普通人，很难把这次访问和你联系起来。
+- 在已安装的浏览器中打开：使用默认浏览器的一个新配置文件，与你平时用的分开，同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，仍可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
+- 不在本机打开：远程机器上的程序照常显示它们的链接。
+
+无论哪种方式，远程机器自己 `localhost` 上的页面（例如登录完成后返回的页面）都能在本机打开。链接只会通过 `https` 打开，`http` 只限远程机器的 `localhost`。
+
+托管浏览器是 [Camoufox](https://github.com/daijro/camoufox)。`+setup` 从它在 GitHub 上的发行版只下载这台电脑用得到的部分（macOS 上约 160 MB，Linux 上约 540 MB，按 Ctrl-C 可停止下载），放在 `~/.config/claudette/browser` 中，与你已有的 Firefox 分开。新版 claudette 可能需要更新的版本；`+doctor` 会提示，`+setup` 或 `+update` 会下载。每台远程机器使用单独的配置文件，不带你平时浏览器的 Cookie 或扩展，并有自己的一台虚构电脑：屏幕、处理器、字体、语音、麦克风和摄像头取自真实数据，语言取自远程机器连接出口所在地使用的语言，时区也取自该地。它声明的操作系统与这台电脑相同（Mac 上为 macOS，Linux 上为 Linux），因为页面仍由这台电脑绘制；此后该远程机器始终使用同一台虚构电脑。只要还有在该远程机器上打开过链接的会话在运行，两种窗口都保持连接。如果无法保证窗口经由远程机器联网，它就拿不到链接，打开链接的程序会收到说明原因的错误。
+
+两种方式都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
 
 远程机器上的程序看不到 ssh 会话，那里的 `pbcopy` 和 `pbpaste` 使用本地机器的剪贴板（在 Linux 上通过 wl-clipboard、xclip 或 xsel）。
 

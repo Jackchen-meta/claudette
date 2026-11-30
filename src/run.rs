@@ -23,11 +23,24 @@ pub fn exit_code(status: std::process::ExitStatus) -> i32 {
 pub async fn passthrough(config: &Config, argv: &[String], cwd: &Path) -> anyhow::Result<i32> {
     let hub = SocketHub::new()?;
     let mut forwards = Forwards::new();
-    let desktop = hub.serve_desktop(&mut forwards, Arc::new(crate::browser::Browser::new(config.clone())))?;
-    let script = workdir::enter_with_desktop(cwd, &forwards, &desktop);
+    let desktop = hub.serve_desktop(&mut forwards, opener(config))?;
+    let script = workdir::enter_with_desktop(cwd, &forwards, &desktop, config.browser.is_some());
     let result = run_remote(config, forwards, claude_command(config, &script, argv)).await;
     hub.close();
     result
+}
+
+fn opener(config: &Config) -> Option<Arc<viahost::Opener>> {
+    let window = match config.browser? {
+        crate::config::Browser::Managed => viahost::Window::Managed,
+        crate::config::Browser::Installed => viahost::Window::Installed,
+    };
+    Some(Arc::new(viahost::Opener::new(browser_store(), viahost::Remote { host: config.host.clone(), ssh: config.ssh.clone() }, window)))
+}
+
+pub fn browser_store() -> viahost::Store {
+    let prefix = crate::config::prefix().unwrap_or_else(|_| "+".into());
+    viahost::Store { app: "claudette".into(), dir: crate::config::claudette_dir().join("browser"), change_command: format!("claudette {prefix}setup") }
 }
 
 async fn run_remote(config: &Config, mut forwards: Forwards, command: String) -> anyhow::Result<i32> {
@@ -104,6 +117,7 @@ pub struct Delivered {
     pub plugins: Option<String>,
     pub config: Delivery,
     pub desktop: String,
+    pub links: bool,
     pub settings: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
@@ -124,7 +138,7 @@ pub fn deliver(hub: &SocketHub, forwards: &mut Forwards, args: &mut ParsedArgs, 
         settings.get_or_insert_default().insert("pluginConfigs".into(), serde_json::Value::Object(options));
     }
     let plugins = hub.serve_plugins(forwards, enabled, callbacks.clone())?;
-    let desktop = hub.serve_desktop(forwards, Arc::new(crate::browser::Browser::new(config.clone())))?;
-    let config = hub.serve_user_config(forwards, Arc::new(UserConfig::new(callbacks)))?;
-    Ok(Delivered { sftp, user, sessions, plugins, config, desktop, settings })
+    let desktop = hub.serve_desktop(forwards, opener(config))?;
+    let config_socket = hub.serve_user_config(forwards, Arc::new(UserConfig::new(callbacks)))?;
+    Ok(Delivered { sftp, user, sessions, plugins, config: config_socket, desktop, links: config.browser.is_some(), settings })
 }

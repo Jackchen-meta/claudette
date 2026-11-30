@@ -10,6 +10,8 @@ publish = false
 anyhow = "1"
 base64 = "0.23"
 bytes = "1"
+cliclack = "0.5"
+console = "0.16"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 globset = "0.4"
 grep-matcher = "0.1"
@@ -33,6 +35,8 @@ tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "io-s
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 tokio-util = "0.7"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+toml_edit = "0.25.21"
+viahost = { git = "https://github.com/oshinop/viahost", rev = "7a59b5effd59cf53598e8a9f2499b5881e4a1495" }
 
 [profile.release]
 opt-level = 3

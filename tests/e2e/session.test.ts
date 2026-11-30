@@ -615,8 +615,15 @@ describe("one-shot invocations", () => {
     expect(JSON.parse(print.stdout.toString()).result).toBe("ok");
   });
 
-  test("+doctor exits with status 0 when all checks pass", () => {
+  test("+doctor exits with status 0 when all checks pass, and says links are left to the remote machine until a browser is chosen", () => {
     const doctor = Bun.spawnSync(["claudette", "+doctor"]);
     expect(doctor.exitCode).toBe(0);
+    expect(doctor.stdout.toString()).toMatch(/^ {2}links +left to the remote machine; `claudette \+setup` can open them here$/m);
+  });
+
+  test("without a terminal, +setup --unanswered asks nothing and names the settings still unanswered", () => {
+    const setup = Bun.spawnSync(["claudette", "+setup", "--unanswered"], { stdin: "ignore" });
+    expect(setup.exitCode).toBe(0);
+    expect(setup.stdout.toString()).toBe("Not set yet: browser. Run `claudette +setup` in a terminal to choose.\n");
   });
 });

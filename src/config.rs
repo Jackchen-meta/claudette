@@ -11,6 +11,7 @@ pub struct Config {
     pub forward_claude_env: bool,
     pub log_file: Option<String>,
     pub detach_timeout: u64,
+    pub browser: Option<Browser>,
 }
 
 pub fn home() -> PathBuf {
@@ -70,7 +71,11 @@ pub fn config_file() -> PathBuf {
     claudette_dir().join("config.toml")
 }
 
-const KEYS: [&str; 9] = ["host", "ssh", "remote_claude", "remote_nc", "forward_claude_env", "forward_env", "detach_timeout", "log", "prefix"];
+const KEYS: [&str; 10] = ["host", "ssh", "remote_claude", "remote_nc", "forward_claude_env", "forward_env", "detach_timeout", "log", "prefix", "browser"];
+
+fn variable(key: &str) -> String {
+    format!("CLAUDETTE_{}", key.to_ascii_uppercase())
+}
 
 type Vars<'a> = &'a (dyn Fn(&str) -> Option<String> + Sync);
 
@@ -98,10 +103,17 @@ impl<'a> Settings<'a> {
     }
 
     fn given(&self, key: &str) -> Option<Given> {
-        let name = format!("CLAUDETTE_{}", key.to_ascii_uppercase());
+        let name = variable(key);
         match (self.var)(&name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
             Some(value) => Some(Given::Var(name, value)),
             None => self.file.get(key).map(|v| Given::File(format!("`{key}` in {}", config_file().display()), v.clone())),
+        }
+    }
+
+    pub fn var(&self, key: &str) -> Option<(String, String)> {
+        match self.given(key)? {
+            Given::Var(name, value) => Some((name, value)),
+            Given::File(..) => None,
         }
     }
 
@@ -152,7 +164,7 @@ static SETTINGS: LazyLock<Result<Settings<'static>, String>> = LazyLock::new(|| 
     Settings::new(text.as_deref(), &VAR).map_err(|e| e.to_string())
 });
 
-fn settings() -> anyhow::Result<&'static Settings<'static>> {
+pub fn settings() -> anyhow::Result<&'static Settings<'static>> {
     SETTINGS.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
 }
 
@@ -203,7 +215,23 @@ impl Config {
             forward_claude_env: s.switch("forward_claude_env")?.unwrap_or(true),
             log_file: s.text("log")?,
             detach_timeout: s.duration("detach_timeout")?.unwrap_or(12 * 3600),
+            browser: s.text("browser")?.as_deref().map(parse_browser).transpose()?.flatten(),
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browser {
+    Managed,
+    Installed,
+}
+
+fn parse_browser(value: &str) -> anyhow::Result<Option<Browser>> {
+    match value {
+        "managed" => Ok(Some(Browser::Managed)),
+        "installed" => Ok(Some(Browser::Installed)),
+        "none" => Ok(None),
+        other => anyhow::bail!("browser = {other:?}: use \"managed\", \"installed\" or \"none\""),
     }
 }
 

@@ -7,7 +7,9 @@ English · [简体中文](zh-CN/configuration.md)
 The remote machine needs:
 
 - Claude Code (tested with 2.1.319), logged in, and a POSIX shell;
-- sshd, with no forwarding enabled, since everything travels on the session's own channel;
+- sshd. claudette needs no forwarding enabled, since everything travels on the session's own
+  channel; only opening [links](usage.md#links-and-the-clipboard) here needs sshd to allow TCP
+  forwarding (`AllowTcpForwarding`, on by default);
 - `nc` with `-U`, which macOS ships;
 - `sshfs`, to mount the project: the `sshfs` package (FUSE 3) on Linux, or sshfs from
   [macFUSE](https://macfuse.github.io) or [FUSE-T](https://www.fuse-t.org) on macOS;
@@ -43,7 +45,8 @@ change the folders.
 
 Any [setting](#configure) given as a variable, such as `CLAUDETTE_HOST` or `CLAUDETTE_DETACH_TIMEOUT`,
 goes into a new `~/.config/claudette/config.toml`; an existing one is left alone. Put the variables
-on `sh`, after the pipe: on `curl`, they never reach the script.
+on `sh`, after the pipe: on `curl`, they never reach the script. In a terminal, the script then asks
+the [setup](#configure) questions that are still unanswered.
 
 ### Update
 
@@ -56,7 +59,8 @@ claudette +update 0.1.0      # a given one, older too
 makes sure this machine's build runs, and only then renames them over the ones beside the running
 claudette. A failure leaves the installed builds as they were. It works for an install the script
 made (builds named `claudette-<platform>`), and `CLAUDETTE_DOWNLOAD_URL` points it at a mirror, as
-for the script. Running the install script again does the same.
+for the script. Running the install script again does the same. In a terminal, the new release then
+asks the setup questions it added, if any are unanswered.
 
 Sessions already running keep the build they started with, and finish on it. The remote machine
 gets the new build on the next session (see [design](design.md#the-helper)); nothing needs doing
@@ -88,10 +92,13 @@ ln -s ~/.local/bin/claudette ~/bin/claude
 
 ## Configure
 
-Settings live in `~/.config/claudette/config.toml`. Only `host` is required:
+Settings live in `~/.config/claudette/config.toml`. `claudette +setup` asks for the ones that need
+a choice, the remote machine and where its links open, with your current answers as the
+defaults, and writes them there, leaving the rest of the file as it is. Only `host` is required:
 
 ```toml
 host = "mini"                                  # the remote machine's ssh name
+# browser = "managed"                          # where the remote machine's links open
 # ssh = ["ssh", "-o", "ProxyJump=bastion"]     # instead of the default ssh, which shares one connection
 # detach_timeout = "30m"
 # forward_env = ["AWS_REGION", "AWS_PROFILE"]
@@ -104,11 +111,13 @@ Then run `claudette +doctor`. Each setting can also be set as a `CLAUDETTE_` var
 capitals, such as `CLAUDETTE_HOST` or `CLAUDETTE_DETACH_TIMEOUT`, which wins over the file, for one
 shell or one host's provider settings. A variable takes the same values as a string: words separated
 by spaces for `ssh`, by commas for `forward_env`, and `1` or `0` for `forward_claude_env`. claudette
-refuses a key it doesn't know, so a typo doesn't go unnoticed.
+refuses a key it doesn't know, so a typo doesn't go unnoticed. `+setup`, `+doctor` and `+help` follow
+your system language (`LANG`) and come in English and Simplified Chinese.
 
 | Setting | Meaning |
 |---|---|
 | `host` | the remote machine, as ssh takes it: an alias from `~/.ssh/config`, `user@host`, or an `ssh://user@host:port` URL. A URL carries no key or other options; those go in `~/.ssh/config` or the `ssh` setting. |
+| `browser` | where the remote machine's links open (see [links](usage.md#links-and-the-clipboard)): `"managed"`, claudette's managed browser, which goes online through the remote machine and shows websites a made-up computer for each remote machine; `"installed"`, the installed browser: a new profile of your default browser, which also goes online through the remote machine; or `"none"`, leaving them to the remote machine, which is also what happens without the setting. `claudette +setup` downloads the managed browser when you choose it; if you set `"managed"` by hand, run `+setup` once too. |
 | `ssh` | ssh command and options, as a list or a string. By default, sessions share one connection with keepalives (`ControlMaster`, kept 10 minutes, its socket in the private folder `/tmp/claudette-<uid>`), and a session reconnecting after a drop opens its own. These options come before claudette's and ssh keeps the first value it sees, so `-o BatchMode=no` here overrides claudette's; a `BatchMode` line in `~/.ssh/config` does not. |
 | `detach_timeout` | how long the remote machine keeps a session waiting for the local machine to reconnect before it stops the remote claude: seconds, or `"90s"`, `"30m"`, `"12h"` (default `"12h"`) |
 | `remote_claude` | claude command on the remote machine (default `claude`; `~/.local/bin` is on its PATH) |

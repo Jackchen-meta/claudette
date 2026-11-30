@@ -163,17 +163,11 @@ claude mcp remove docs
 
 辅助程序启动时会从自己的环境中移除 ssh 的变量（`SSH_*`），因此远程 claude 以及辅助程序和 claude 启动的所有程序都看不到 ssh 会话。于是 Claude Code 的行为与在本机桌面上相同：用 `BROWSER` 打开链接，在 macOS 上用 `pbcopy` 而不是 OSC 52 复制。
 
-本次运行的准备脚本会在 `$T.bin` 中写入三个脚本，并把该目录放在 `PATH` 最前面：导出为 `BROWSER` 的 `claudette-browser` 运行 `__helper open <socket> <url>`；`pbcopy` 和 `pbpaste` 分别运行 `__helper copy <socket>` 和 `__helper paste <socket>`。该 socket 转发到本机。请求只有一行：`open <端口> <令牌> <时区>`、`copy`（其后是复制的文本）或 `paste`；回复为 `ok`（`paste` 时其后是剪贴板内容）或错误，辅助程序会输出错误并以失败状态退出。本机的剪贴板在 macOS 上是 `pbcopy` 和 `pbpaste`，在 Linux 上，Wayland 会话使用 wl-clipboard，X11 会话使用 xclip 或 xsel。
+本次运行的准备脚本会在 `$T.bin` 中写入脚本，并把该目录放在 `PATH` 最前面：`pbcopy` 和 `pbpaste` 分别运行 `__helper copy <socket>` 和 `__helper paste <socket>`；设置了 `browser` 时，导出为 `BROWSER` 的 `claudette-browser` 和 `xdg-open` 运行 `__helper open <socket> <url>`。该 socket 转发到本机。请求只有一行：`open <端口> <令牌> <时区>`、`copy`（其后是复制的文本）或 `paste`；回复为 `ok`（`paste` 时其后是剪贴板内容）或错误，辅助程序会输出错误并以失败状态退出。本机的剪贴板在 macOS 上是 `pbcopy` 和 `pbpaste`，在 Linux 上，Wayland 会话使用 wl-clipboard，X11 会话使用 xclip 或 xsel。
 
-只会打开 `http` 和 `https` 链接，而且链接本身从不到达本机。辅助程序在远程机器的 `127.0.0.1` 上监听一个空闲端口，并把该端口、一个 32 位的随机令牌和远程机器的时区（取自 `TZ`、`/etc/localtime` 或 `/etc/timezone`，否则为 UTC）发给本机；本机在浏览器中打开 `http://127.0.0.1:<端口>/<令牌>`。只有流量（包括回环地址）经由远程机器的浏览器才能访问这个地址，辅助程序用重定向到该链接作为回应。如果 30 秒内没有浏览器来访问，辅助程序就以失败退出，因此无论是因为版本、策略，还是窗口被另一个实例接管，不走代理的浏览器都拿不到链接。
+打开链接由 [viahost](https://github.com/oshinop/viahost) 完成，claudette 把它当作库使用：辅助程序在转发的 socket 上运行它的远程一端，claudette 提供它的本地一端，配置文件放在 `~/.config/claudette/browser`。窗口经由通往远程机器的 `ssh -D` 联网，因此远程机器的 sshd 必须允许 TCP 转发。设为 `managed` 时，窗口是 viahost 的托管浏览器，即 viahost 固定版本的 Camoufox，`claudette +setup` 让 viahost 下载它，只取这台机器用得到的文件，并用 viahost 携带的摘要校验；它为每台远程机器呈现一台虚构的电脑（生成方式见 viahost 的设计文档）。claudette 改用更新的固定版本时，安装脚本和 `+update` 运行的 `+setup --unanswered` 会在终端中下载它。设为 `installed` 时，窗口是已安装的浏览器：默认浏览器的一个新配置文件，启动时只带代理和 WebRTC 设置。打开链接时从不询问。
 
-在本机，链接在 Firefox 148 或更高版本中打开，否则在 Brave 105 或更高版本中打开，版本以 `--version` 的报告为准；不使用 Chrome、Edge 和 Chromium，因为无法让它们的窗口拥有自己的指纹，而 148 之前的 Firefox 缺少下文的部分保护。每个浏览器为每台远程主机使用 `~/.config/claudette/browser/<浏览器>-<主机>` 中的单独配置文件，其中 `<主机>` 是主机名 SHA-256 的前 12 位十六进制数字。浏览器经由到该主机的 `ssh -N -D` 联网：这是一个 SOCKS5 代理，监听保存在配置文件中（`claudette-proxy-port`）的回环端口，因为运行中的浏览器会一直使用启动时的代理。浏览器没有运行时，每次启动都选用一个新端口，且不会是其他主机的配置文件占用的端口。只有当 `claudette-proxy-pid` 中的进程仍是把该端口转发到该主机的 ssh 时，才会复用正在运行的代理。该 ssh 连接是独立的，不使用共享连接，也从不提示输入。
-
-Firefox 通过 `user.js` 获得设置：DNS 经代理远程解析，关闭它自己的 DNS 查询和 DNS over HTTPS，`localhost` 也走代理，不直接回退，它自己的请求也不绕过代理（`network.proxy.allow_bypass`），WebRTC 只能经由代理且不暴露本机地址，关闭预取、HTTP/3 和遥测，并禁用崩溃报告程序。Brave 对回环地址也使用代理（`--proxy-bypass-list=<-loopback>`），域名交给远程机器解析，它自己要解析的任何域名都会失败（`--host-resolver-rules=MAP * ~NOTFOUND`），并关闭 QUIC、后台联网、组件更新、同步、崩溃报告、Cast 设备发现、它的更新程序和 Tor 客户端。它的 WebRTC 通过配置文件 `Default/Preferences` 中的 `webrtc.ip_handling_policy` 限制为只经由代理，该设置在每次启动前写入：Brave 会忽略 Chromium 的 `--webrtc-ip-handling-policy`，而且只要带上这个开关，它连这项设置也会忽略。
-
-每个配置文件首次使用时会获得一个随机种子（`claudette-seed`），并据此确定窗口大小（也就是网站看到的屏幕大小），在 Firefox 中还确定一个不超过本机的处理器数量。两个浏览器都报告远程机器的时区和 `en-US`。Firefox 启用指纹保护（`privacy.fingerprintingProtection`），canvas 和 WebGL 的读出被随机化，GPU 名称换成常量，屏幕报告为窗口大小；Brave 自己随机化 canvas、WebGL、音频、处理器数量和屏幕大小，但会显示 GPU 名称。两者都保留 WebRTC，因此不会因为缺少它而让窗口显得特殊。
-
-浏览器启动时使用的设置保存在其配置文件中（`claudette-launch`）。如果浏览器已经以其他设置（例如旧版 claudette 的设置，或远程机器之前的时区）运行，链接不会打开，错误信息会要求先退出该浏览器。每个打开过链接的会话都会在配置文件中记录自己（`claudette-sessions/<pid>`），并受一把锁保护，代理启动和浏览器启动期间都持有该锁；代理在其中最后一个会话结束时停止，下一个链接会再次启动它。
+`+setup` 把既不在 `config.toml` 中、也没有 `CLAUDETTE_*` 变量的键视为尚未回答；每个回答（包括 `none`）都会写入文件，因此回答过的问题不会再被 `--unanswered` 询问。安装脚本和 `+update` 会运行新构建产物的 `+setup --unanswered`：在终端中只询问这些问题，否则输出尚未回答的设置。`+setup` 用 `toml_edit` 编辑文件，只修改回答有变化的值，并保留它们的注释。
 
 <a id="sdk-relay"></a>
 ## SDK 中继

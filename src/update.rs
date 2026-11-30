@@ -61,7 +61,7 @@ impl Drop for Staged {
     }
 }
 
-pub async fn update(version: Option<&str>) -> anyhow::Result<i32> {
+pub async fn update(version: Option<&str>, prefix: &str) -> anyhow::Result<i32> {
     let exe = std::env::current_exe().and_then(std::fs::canonicalize).context("cannot find this claudette's executable")?;
     let own = format!("claudette-{}", platform());
     let dir = exe.parent().context("this claudette's executable has no folder")?;
@@ -120,6 +120,12 @@ pub async fn update(version: Option<&str>) -> anyhow::Result<i32> {
     }
     println!("Updated claudette {VERSION} to {new_version}.");
     println!("Sessions already running keep {VERSION}; the remote machine gets {new_version} on the next session.");
+    if !is_newer(VERSION, &new_version) {
+        let setup = Command::new(dir.join(&own)).arg(format!("{prefix}setup")).arg("--unanswered").env("CLAUDETTE_PREFIX", prefix).status().await;
+        if let Err(e) = setup {
+            eprintln!("claudette: could not ask the new release's questions: {e}; run `claudette {prefix}setup`");
+        }
+    }
     Ok(0)
 }
 

@@ -282,11 +282,11 @@ impl SocketHub {
         Ok(path)
     }
 
-    pub fn serve_desktop(&self, forwards: &mut Forwards, browser: Arc<crate::browser::Browser>) -> anyhow::Result<String> {
+    pub fn serve_desktop(&self, forwards: &mut Forwards, opener: Option<Arc<viahost::Opener>>) -> anyhow::Result<String> {
         let (path, listener) = self.listen()?;
         self.spawn(async move {
             while let Ok((conn, _)) = listener.accept().await {
-                let browser = browser.clone();
+                let opener = opener.clone();
                 tokio::spawn(async move {
                     let (read, mut write) = conn.into_split();
                     let mut read = BufReader::new(read);
@@ -297,7 +297,10 @@ impl SocketHub {
                     let request = line.trim_end_matches('\n');
                     trace("desktop", request);
                     let reply = match request.split_once(' ').unwrap_or((request, "")) {
-                        ("open", url) => browser.open(url).await.map(|()| Vec::new()),
+                        ("open", request) => match opener.as_deref() {
+                            Some(opener) => opener.serve(request).await.map(|()| Vec::new()),
+                            None => Err("claudette isn't set to open links on this machine".into()),
+                        },
                         ("copy", "") => {
                             let mut data = Vec::new();
                             match read.take(crate::clipboard::LIMIT).read_to_end(&mut data).await {
@@ -311,7 +314,7 @@ impl SocketHub {
                     let reply = match reply {
                         Ok(body) => [b"ok\n".as_slice(), &body].concat(),
                         Err(e) => {
-                            crate::log::warn(&e);
+                            trace("desktop-error", &e);
                             format!("error: {e}\n").into_bytes()
                         }
                     };

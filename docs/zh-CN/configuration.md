@@ -9,7 +9,7 @@
 远程机器需要：
 
 - Claude Code（已用 2.1.319 测试），已登录，以及 POSIX shell；
-- sshd，无须启用任何转发，因为所有数据都通过会话自身的通道传输；
+- sshd。claudette 本身无须启用任何转发，因为所有数据都通过会话自身的通道传输；只有在本机打开[链接](usage.md#links-and-the-clipboard)需要 sshd 允许 TCP 转发（`AllowTcpForwarding`，默认开启）；
 - 支持 `-U` 的 `nc`，macOS 已自带；
 - 用于挂载项目的 `sshfs`：Linux 上的 `sshfs` 软件包（FUSE 3），或 macOS 上来自 [macFUSE](https://macfuse.github.io) 或 [FUSE-T](https://www.fuse-t.org) 的 sshfs；
 - 沙箱，因为 claude 始终在沙箱中运行：Linux 上使用 bubblewrap（`bwrap`），macOS 上使用内置的 `sandbox-exec`。
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/oshinop/claudette/main/scripts/inst
 
 脚本会从最新的 GitHub 发行版下载所有平台的构建产物，用该发行版的 `SHA256SUMS` 校验，将它们放入 `~/.local/share/claudette`，并将 `~/.local/bin/claudette` 链接到本机的构建产物。claudette 会从自身所在目录复制远程机器所需的构建产物，因此 本地 Mac 连接 Linux 机器时，会使用该目录中的 `claudette-linux-arm64` 或 `-x64`。`CLAUDETTE_VERSION` 用于选择发行版（`v0.1.0`），`CLAUDETTE_BIN_DIR` 和 `CLAUDETTE_LIB_DIR` 用于更改目录。
 
-通过变量提供的任何[设置](#configure)，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`，都会写入新建的 `~/.config/claudette/config.toml`；已有的配置文件保持不变。变量应放在管道之后的 `sh` 上：如果放在 `curl` 上，脚本就收不到它们。
+通过变量提供的任何[设置](#configure)，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`，都会写入新建的 `~/.config/claudette/config.toml`；已有的配置文件保持不变。变量应放在管道之后的 `sh` 上：如果放在 `curl` 上，脚本就收不到它们。在终端中，脚本随后会询问尚未回答的[设置](#configure)问题。
 
 <a id="update"></a>
 ### 更新
@@ -41,7 +41,7 @@ claudette +update            # 最新发行版
 claudette +update 0.1.0      # 指定发行版，也可以是旧版本
 ```
 
-`+update` 会下载该发行版所有平台的构建产物，用其 `SHA256SUMS` 校验，确认本机构建产物可以运行，然后才通过重命名替换正在运行的 claudette 旁边的构建产物。失败时，已安装的构建产物保持原样。它适用于脚本安装的版本（构建产物命名为 `claudette-<platform>`）；与安装脚本一样，也可用 `CLAUDETTE_DOWNLOAD_URL` 指定镜像地址。重新运行安装脚本的效果相同。
+`+update` 会下载该发行版所有平台的构建产物，用其 `SHA256SUMS` 校验，确认本机构建产物可以运行，然后才通过重命名替换正在运行的 claudette 旁边的构建产物。失败时，已安装的构建产物保持原样。它适用于脚本安装的版本（构建产物命名为 `claudette-<platform>`）；与安装脚本一样，也可用 `CLAUDETTE_DOWNLOAD_URL` 指定镜像地址。重新运行安装脚本的效果相同。在终端中，新发行版随后会询问它新增且尚未回答的设置问题。
 
 已在运行的会话会继续使用启动时的构建产物，直到结束。远程机器会在下一次会话时获得新的构建产物（参见[设计](design.md#the-helper)）；远程机器上无须做任何操作。
 
@@ -64,10 +64,11 @@ ln -s ~/.local/bin/claudette ~/bin/claude
 <a id="configure"></a>
 ## 配置
 
-设置保存在 `~/.config/claudette/config.toml` 中。只有 `host` 是必填项：
+设置保存在 `~/.config/claudette/config.toml` 中。`claudette +setup` 会询问需要选择的设置，即远程机器，以及它的链接在哪里打开，以你当前的回答作为默认值，并把回答写入该文件，文件的其余内容保持不变。只有 `host` 是必填项：
 
 ```toml
 host = "mini"                                  # the remote machine's ssh name
+# browser = "managed"                          # where the remote machine's links open
 # ssh = ["ssh", "-o", "ProxyJump=bastion"]     # instead of the default ssh, which shares one connection
 # detach_timeout = "30m"
 # forward_env = ["AWS_REGION", "AWS_PROFILE"]
@@ -76,11 +77,12 @@ host = "mini"                                  # the remote machine's ssh name
 # prefix = "::"
 ```
 
-然后运行 `claudette +doctor`。每项设置也可以通过 `CLAUDETTE_` 变量指定，键名大写，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`；变量优先于配置文件，适用于单个 shell 或某个宿主的提供商设置。变量接受相同的值，以字符串形式表示：`ssh` 的各项用空格分隔，`forward_env` 的各项用逗号分隔，`forward_claude_env` 则用 `1` 或 `0`。claudette 会拒绝不认识的键，避免拼写错误被忽略。
+然后运行 `claudette +doctor`。每项设置也可以通过 `CLAUDETTE_` 变量指定，键名大写，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`；变量优先于配置文件，适用于单个 shell 或某个宿主的提供商设置。变量接受相同的值，以字符串形式表示：`ssh` 的各项用空格分隔，`forward_env` 的各项用逗号分隔，`forward_claude_env` 则用 `1` 或 `0`。claudette 会拒绝不认识的键，避免拼写错误被忽略。`+setup`、`+doctor` 和 `+help` 跟随系统语言（`LANG`），有英文和简体中文两种。
 
 | 设置 | 含义 |
 |---|---|
 | `host` | 远程机器，格式与 ssh 接受的相同：`~/.ssh/config` 中的别名、`user@host`，或 `ssh://user@host:port` URL。URL 不携带密钥或其他选项；这些应放在 `~/.ssh/config` 或 `ssh` 设置中。 |
+| `browser` | 远程机器的链接在哪里打开（参见[链接](usage.md#links-and-the-clipboard)）：`"managed"`，claudette 的托管浏览器，经由远程机器联网，并为每台远程机器向网站呈现一台虚构的电脑；`"installed"`，已安装的浏览器：默认浏览器的一个新配置文件，同样经由远程机器联网；或 `"none"`，交给远程机器处理，不设置时也是如此。选择托管浏览器时，`claudette +setup` 会下载它；如果手动设置为 `"managed"`，也要运行一次 `+setup`。 |
 | `ssh` | ssh 命令及选项，可以是列表或字符串。默认情况下，会话共享一个启用了保活的连接（`ControlMaster`，保留 10 分钟，套接字位于私有目录 `/tmp/claudette-<uid>`），而断线后重连的会话会建立自己的连接。这些选项排在 claudette 的选项之前，且 ssh 采用遇到的第一个值，因此这里的 `-o BatchMode=no` 会覆盖 claudette 的设置；`~/.ssh/config` 中的 `BatchMode` 行则不会。 |
 | `detach_timeout` | 远程机器等待本地机器重连的时长，超过后会停止远程 claude：可以是秒数，或 `"90s"`、`"30m"`、`"12h"`（默认 `"12h"`）。 |
 | `remote_claude` | 远程机器上的 claude 命令（默认 `claude`；其 PATH 包含 `~/.local/bin`）。 |

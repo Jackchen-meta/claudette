@@ -70,22 +70,39 @@ plugins' hooks and MCP servers run on the local machine.
 
 ## Links and the clipboard
 
-When something on the remote machine opens a link with `$BROWSER`, such as Claude Code signing in
-to a server you added with `--remote` through `/mcp`, the link opens on the local machine, in a
-separate browser window that goes online through the remote machine: `localhost` in that window is
-the remote machine's, names resolve there, and sites see the remote machine's address. claudette
-uses Firefox 148 or later, or else Brave 105 or later, with its own profile for each remote machine
-in `~/.config/claudette/browser`, so the window has none of your everyday browser's cookies or
-extensions. Each remote machine's window also gets a fingerprint of its own: a random window and
-screen size, in Firefox a random processor count and scrambled canvas and graphics readouts, the
-remote machine's time zone, and `en-US` as its language. Chrome, Edge and Chromium aren't used,
-because they can't be given one. Only `http` and `https` links open. The window reaches the remote
-machine while any session that opened a link to that machine is running.
+When a program on the remote machine opens a link, such as Claude Code signing in to a server you
+added with `--remote`, claudette can open it on this computer. `claudette +setup` asks where (the
+[`browser`](configuration.md#configure) setting):
 
-The window is given the link only after it has come through the remote machine to ask for it.
-If neither Firefox nor Brave is installed, the browser is too old, isn't going through the remote
-machine, or is still running with other settings, nothing is opened, and the program that opened
-the link gets an error saying why.
+- In claudette's managed browser, the recommended choice: a separate browser built on Firefox
+  that goes online through the remote machine. For each remote machine it shows websites a made-up
+  everyday computer of its own, so they see the remote machine's address and an ordinary person
+  there, and can't easily connect the visit to you.
+- In the installed browser: your default browser, in a new profile apart from your everyday one,
+  that also goes online through the remote machine, WebRTC included. Websites see the remote
+  machine's address, but the browser is your own, so they may still recognize it. It works with
+  browsers built on Chromium (Chrome, Brave, Edge and others) or Firefox; with Safari or another
+  browser nothing opens.
+- Not here: programs on the remote machine show their links as usual.
+
+Either way, a page on the remote machine's own `localhost`, like the one a sign-in returns to,
+works here. Links open only over `https`, and `http` only to the remote machine's `localhost`.
+
+The managed browser is [Camoufox](https://github.com/daijro/camoufox). `+setup` downloads it from
+its releases on GitHub, only the parts this computer uses (about 160 MB on macOS, 540 MB on Linux; Ctrl-C stops the download) and keeps it in
+`~/.config/claudette/browser`, apart from any Firefox you already have. A new claudette version may
+need a newer one; `+doctor` says so, and `+setup` or `+update` downloads it. Each remote machine
+gets its own profile with no cookies or extensions from your usual browser, and its own made-up
+computer: screen, processor, fonts, voices, microphone and camera drawn from real-world data, a
+language spoken where the remote machine's connection comes out, and that place's time zone. It
+claims this computer's operating system (macOS on a Mac, Linux on Linux), since this computer
+still draws the pages, and keeps the same made-up computer for that remote machine from then on.
+Both windows stay connected to the remote machine while any session that opened a link there is
+running. If a window can't be held to that connection, it never gets the link, and the program that
+opened the link gets an error saying why.
+
+Both need the remote machine's sshd to allow TCP forwarding, which it does by default.
+[viahost](https://github.com/oshinop/viahost) describes how they work.
 
 Programs on the remote machine see no ssh session, and `pbcopy` and `pbpaste` there use the local
 machine's clipboard (on Linux, through wl-clipboard, xclip or xsel).
