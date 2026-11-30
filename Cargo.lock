@@ -2208,7 +2208,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "viahost"
 version = "0.1.0"
-source = "git+https://github.com/oshinop/viahost?rev=3f237788dc99e06b0513962702fc2bb033224a06#3f237788dc99e06b0513962702fc2bb033224a06"
+source = "git+https://github.com/oshinop/viahost?rev=92fe28a5a357452e44a30fb30d9bc9fc4f2def0c#92fe28a5a357452e44a30fb30d9bc9fc4f2def0c"
 dependencies = [
  "bytes",
  "flate2",
