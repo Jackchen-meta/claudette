@@ -14,51 +14,21 @@ use crate::update::version_tuple;
 
 const TESTED_CLAUDE: &str = "2.1.319";
 
-const USAGE_EN: &str = "claude runs on another machine and works on this one.
-
-Usage:
-  claudette [claude arguments]    claude itself; its tools run here, in this folder
-  claudette mcp ...               claude's MCP commands, using this machine's settings;
-                                  --remote runs a server on the remote machine
-  claudette plugin ...            claude's plugin commands, using this machine's plugins
+const USAGE_EN: &str = "Usage:
+  claudette [claude arguments]    run claude; its tools work in this folder
+  claudette mcp add --remote ...  add an MCP server that runs on the remote machine
 {own}
 
-Settings go in ~/.config/claudette/config.toml, or in CLAUDETTE_<KEY> variables, which win:
-  host                            the remote machine's ssh name
-  browser                         where the remote machine's links open: managed, installed or none
-  ssh                             ssh command and options (default: ssh, sharing one connection)
-  remote_claude                   claude command on the remote machine (default: claude)
-  remote_nc                       nc command on the remote machine (default: nc)
-  forward_claude_env              pass Claude Code's variables to the remote claude (default: true)
-  forward_env                     other variables to pass
-  detach_timeout                  how long a session waits for this machine to come back (default: 12h)
-  log                             file that logs every relayed message, prompts and files included
-  prefix                          what starts claudette's own commands (default: +)
+Settings: ~/.config/claudette/config.toml
+Docs: https://github.com/oshinop/claudette/blob/main/docs/usage.md";
 
-More: https://github.com/oshinop/claudette/blob/main/docs/usage.md";
-
-const USAGE_ZH: &str = "claude 在另一台机器上运行，在这台机器上工作。
-
-用法：
-  claudette [claude 参数]         claude 本身；它的工具在本机的当前文件夹中运行
-  claudette mcp ...               claude 的 MCP 命令，使用本机的设置；
-                                  --remote 让服务器在远程机器上运行
-  claudette plugin ...            claude 的插件命令，使用本机的插件
+const USAGE_ZH: &str = "用法：
+  claudette [claude 参数]         运行 claude；它的工具在当前文件夹中工作
+  claudette mcp add --remote ...  添加在远程机器上运行的 MCP 服务器
 {own}
 
-设置写在 ~/.config/claudette/config.toml 中，或用 CLAUDETTE_<KEY> 变量设置（变量优先）：
-  host                            远程机器的 ssh 名称
-  browser                         远程机器的链接在哪里打开：managed、installed 或 none
-  ssh                             ssh 命令及选项（默认：ssh，共用一个连接）
-  remote_claude                   远程机器上的 claude 命令（默认：claude）
-  remote_nc                       远程机器上的 nc 命令（默认：nc）
-  forward_claude_env              是否把 Claude Code 的变量传给远程 claude（默认：true）
-  forward_env                     其他要传递的变量
-  detach_timeout                  会话等待本机重新连接的时长（默认：12h）
-  log                             记录每条中继消息的文件，包括提示词和文件内容
-  prefix                          claudette 自身命令的开头（默认：+）
-
-更多说明：https://github.com/oshinop/claudette/blob/main/docs/zh-CN/usage.md";
+设置：~/.config/claudette/config.toml
+文档：https://github.com/oshinop/claudette/blob/main/docs/zh-CN/usage.md";
 
 pub fn see_help(prefix: &str) -> String {
     format!("see `claudette {prefix}help`")
@@ -66,11 +36,10 @@ pub fn see_help(prefix: &str) -> String {
 
 fn usage(prefix: &str) -> String {
     let own = [
-        ("setup", text!("choose the remote machine, and whether its links open here", "选择远程机器，以及是否在本机打开它的链接")),
+        ("setup", text!("choose the remote machine and where its links open", "选择远程机器，以及它的链接在哪里打开")),
         ("doctor", text!("check ssh, the remote machine and the browser for its links", "检查 ssh、远程机器和打开其链接的浏览器")),
         ("update [version]", text!("install the latest release, or the one named", "安装最新版本，或指定的版本")),
         ("version", text!("print claudette's version", "显示 claudette 的版本")),
-        ("help", text!("show this help", "显示本帮助")),
     ]
         .map(|(name, what)| format!("  {:<32}{what}", format!("claudette {prefix}{name}")))
         .join("\n");
@@ -90,7 +59,7 @@ pub async fn run(command: &str, args: &[String], prefix: &str, cwd: &Path) -> an
     let notice = std::io::IsTerminal::is_terminal(&std::io::stderr()).then(|| tokio::spawn(crate::update::notice(prefix.to_owned())));
     let code = match command {
         "" | "help" => {
-            println!("claudette {VERSION}: {}", usage(prefix));
+            println!("claudette {VERSION}\n\n{}", usage(prefix));
             0
         }
         "version" => {
@@ -211,8 +180,8 @@ async fn doctor(config: &Config, prefix: &str, cwd: &Path) -> anyhow::Result<i32
                 "!",
                 links,
                 text!(
-                    format!("open here in the installed {name}, in a new profile, through the remote machine, but websites may still recognize you; `claudette {prefix}setup` can switch to the managed browser"),
-                    format!("在本机用已安装的 {name} 的新配置文件经由远程机器打开，但网站仍可能认出你；`claudette {prefix}setup` 可以改用托管浏览器"),
+                    format!("open here in {name}, where websites may recognize you; `claudette {prefix}setup` can switch to the managed browser"),
+                    format!("在本机用 {name} 打开，网站可能认出你；`claudette {prefix}setup` 可以改用托管浏览器"),
                 ),
             ),
             Err(e) => {
@@ -220,7 +189,7 @@ async fn doctor(config: &Config, prefix: &str, cwd: &Path) -> anyhow::Result<i32
                 code = 1;
             }
         },
-        (None, _) => row(" ", links, text!(format!("left to the remote machine; `claudette {prefix}setup` can open them here"), format!("交给远程机器处理；`claudette {prefix}setup` 可以改为在本机打开"))),
+        (None, _) => row(" ", links, text!(format!("left to the remote machine; `claudette {prefix}setup` can change that"), format!("交给远程机器处理；可用 `claudette {prefix}setup` 更改"))),
     }
     Ok(code)
 }

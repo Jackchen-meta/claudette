@@ -42,6 +42,20 @@ impl cliclack::Theme for Look {
         format!("{}\n", self.bar_color(state).apply_to(footer))
     }
 
+    fn format_select_item(&self, state: &ThemeState, selected: bool, label: &str, hint: &str) -> String {
+        if matches!(state, ThemeState::Cancel | ThemeState::Submit) && !selected {
+            return String::new();
+        }
+        let bar = self.bar_color(state).apply_to(BAR);
+        let mut item = format!("{bar}  {}\n", self.radio_item(state, selected, label, ""));
+        if selected && matches!(state, ThemeState::Active | ThemeState::Error(_)) {
+            for line in hint.lines() {
+                item += &format!("{bar}    {}\n", style(line).dim());
+            }
+        }
+        item
+    }
+
     fn progress_chars(&self) -> String {
         BAR_CHARS.to_owned()
     }
@@ -49,13 +63,13 @@ impl cliclack::Theme for Look {
 
 fn check_host(host: &str) -> Result<(), String> {
     if host.is_empty() {
-        return Err(text!("Enter the machine's ssh name.", "请输入远程机器的 ssh 名称。").into());
+        return Err(text!("Enter the remote machine's address.", "请输入远程机器的地址。").into());
     }
     if host.starts_with('-') {
-        return Err(text!("An ssh name can't start with -.", "ssh 名称不能以 - 开头。").into());
+        return Err(text!("An address can't start with -.", "地址不能以 - 开头。").into());
     }
     if host.contains(char::is_whitespace) {
-        return Err(text!("An ssh name has no spaces.", "ssh 名称不能包含空格。").into());
+        return Err(text!("An address can't contain spaces.", "地址不能包含空格。").into());
     }
     Ok(())
 }
@@ -70,8 +84,8 @@ fn stopped<T>(result: std::io::Result<T>) -> anyhow::Result<Option<T>> {
 
 fn ask_host(current: Option<&str>) -> anyhow::Result<Option<String>> {
     let prompt = text!(
-        "Remote machine\nThe machine claude runs on, by the name ssh knows it: an alias from\n~/.ssh/config, user@host, or ssh://user@host:port.",
-        "远程机器\nclaude 运行的机器，填写 ssh 认得的名称：~/.ssh/config 中的别名、\nuser@host，或 ssh://user@host:port。",
+        "Remote machine\nThe address of the machine claude runs on: a host name or IP address,\nuser@host, ssh://user@host:port, or a Host alias from ~/.ssh/config.",
+        "远程机器\nclaude 运行的机器的地址：主机名或 IP 地址、user@host、\nssh://user@host:port，或 ~/.ssh/config 中的 Host 别名。",
     );
     let has_default = current.is_some();
     let mut input = cliclack::input(prompt).required(false).validate(move |host: &String| match host.trim() {
@@ -108,14 +122,29 @@ impl Links {
 
 fn ask_links(current: Option<Links>, downloaded: bool) -> anyhow::Result<Option<Links>> {
     let prompt = text!(
-        "Where should the remote machine's links open?\nWhen a program on the remote machine opens a link, such as a sign-in page,\nclaudette can open it on this computer. The managed browser is a separate\nbrowser built on Firefox that goes online through the remote machine and shows\nwebsites a made-up everyday computer of its own for each remote machine, so\nthey can't easily connect it to you. The installed browser is your default\nbrowser, opened in a new profile that also goes online through the remote\nmachine, but websites may still recognize you.",
-        "远程机器上的链接在哪里打开？\n远程机器上的程序打开链接（例如登录页面）时，claudette 可以在本机打开。\n托管浏览器是一个基于 Firefox 的单独浏览器，经由远程机器联网，并为每台远程\n机器向网站呈现一台虚构的普通电脑，网站很难把它和你联系起来。已安装的浏览器\n就是你的默认浏览器，用一个新配置文件打开，同样经由远程机器联网，但网站仍可\n能认出你。",
+        "Where should the remote machine's links open?\nWhen a program on the remote machine opens a link in a browser, such as a\nsign-in page, claudette can hand it over to this machine and open it in a\nbrowser proxied through the remote machine.",
+        "远程机器上的链接在哪里打开？\n远程机器上的程序要用浏览器打开链接（例如登录页面）时，claudette 可以把它\n转交到本机，在经由远程机器代理的浏览器中打开。",
     );
-    let size = if downloaded { "" } else { text!(if cfg!(target_os = "macos") { "downloads about 160 MB" } else { "downloads about 540 MB" }, if cfg!(target_os = "macos") { "会下载约 160 MB" } else { "会下载约 540 MB" }) };
+    let size = match (downloaded, cfg!(target_os = "macos")) {
+        (true, _) => "",
+        (false, true) => text!("\nDownloads about 160 MB.", "\n会下载约 160 MB。"),
+        (false, false) => text!("\nDownloads about 540 MB.", "\n会下载约 540 MB。"),
+    };
+    let managed = text!(
+        "A separate browser that claudette manages. Websites see an everyday computer\nwith a fingerprint of its own, so they can't easily link the visit to you or\ntell it apart from other visitors at the remote machine's IP address.",
+        "由 claudette 管理的单独浏览器。网站看到的是一台有自己指纹的普通电脑，\n很难把这次访问和你联系起来，也很难把它和远程机器 IP 上的其他访客区分开。",
+    );
     let mut select = cliclack::select(prompt)
-        .item(Links::Managed, text!("Managed browser (recommended)", "托管浏览器（推荐）"), size)
-        .item(Links::Installed, text!("Installed browser (not recommended)", "已安装的浏览器（不推荐）"), text!("websites may still recognize you", "网站仍可能认出你"))
-        .item(Links::None, text!("Don't open them here", "不在本机打开"), text!("the remote machine shows them as usual", "远程机器照常显示"))
+        .item(Links::Managed, text!("Managed browser (recommended)", "托管浏览器（推荐）"), format!("{managed}{size}"))
+        .item(
+            Links::Installed,
+            text!("Installed browser", "已安装的浏览器"),
+            text!(
+                "Your default browser, in a separate profile. WARNING: websites see the\nremote machine's IP address, but can recognize you from your browser's\nfingerprint and the other details it gives away.",
+                "你的默认浏览器，使用单独的配置文件。警告：网站看到的是远程机器的 IP 地址，\n但能从浏览器指纹和它透露的其他信息认出你。",
+            ),
+        )
+        .item(Links::None, text!("Don't open them here", "不在本机打开"), "")
         .initial_value(current.unwrap_or(Links::Managed));
     stopped(select.interact())
 }
@@ -150,7 +179,6 @@ async fn download(dir: &std::path::Path) -> anyhow::Result<Option<String>> {
         }
         Err(e) => {
             bar.error(e);
-            cliclack::outro_cancel(text!("Nothing was saved.", "没有保存任何更改。"))?;
             Ok(None)
         }
     }
@@ -167,6 +195,7 @@ async fn ask(doc: &mut DocumentMut, asked: &[&str]) -> anyhow::Result<Option<()>
         let current = doc.get(BROWSER).and_then(|item| item.as_str()).and_then(Links::of);
         let Some(links) = ask_links(current, downloaded)? else { return Ok(None) };
         if links == Links::Managed && !downloaded && download(&dir).await?.is_none() {
+            cliclack::outro_cancel(text!("Nothing was saved.", "没有保存任何更改。"))?;
             return Ok(None);
         }
         set(doc, BROWSER, Value::from(links.value()));
@@ -205,8 +234,8 @@ pub async fn setup(prefix: &str, unanswered: bool) -> anyhow::Result<i32> {
                 println!(
                     "{}",
                     text!(
-                        format!("This version of claudette uses a newer managed browser. Run `claudette {prefix}setup` in a terminal to download it."),
-                        format!("此版本的 claudette 使用更新的托管浏览器。请在终端中运行 `claudette {prefix}setup` 来下载。"),
+                        format!("claudette's managed browser isn't downloaded or is out of date. Run `claudette {prefix}setup` in a terminal to download it."),
+                        format!("claudette 的托管浏览器尚未下载或已过时。请在终端中运行 `claudette {prefix}setup` 来下载。"),
                     )
                 );
             }
@@ -219,8 +248,15 @@ pub async fn setup(prefix: &str, unanswered: bool) -> anyhow::Result<i32> {
     }
     cliclack::set_theme(Look);
     cliclack::intro(text!(" claudette setup ", " claudette 设置 "))?;
-    if refresh && download(&dir).await?.is_none() {
-        return Ok(1);
+    if refresh {
+        if download(&dir).await?.is_none() {
+            cliclack::outro_cancel("")?;
+            return Ok(1);
+        }
+        if asked.is_empty() {
+            cliclack::outro("")?;
+            return Ok(0);
+        }
     }
     if ask(&mut doc, &asked).await?.is_none() {
         return Ok(1);
@@ -233,8 +269,8 @@ pub async fn setup(prefix: &str, unanswered: bool) -> anyhow::Result<i32> {
     cliclack::outro(match unanswered {
         true => text!(format!("Saved to {path}."), format!("已保存到 {path}。")),
         false => text!(
-            format!("Saved to {path}. Run `claudette {prefix}doctor` to check the connection."),
-            format!("已保存到 {path}。运行 `claudette {prefix}doctor` 检查连接。"),
+            format!("Saved to {path}. Run `claudette {prefix}doctor` to check ssh and the remote machine."),
+            format!("已保存到 {path}。运行 `claudette {prefix}doctor` 检查 ssh 和远程机器。"),
         ),
     })?;
     Ok(0)

@@ -2,7 +2,7 @@
 
 English · [简体中文](zh-CN/design.md)
 
-claudette looks at its arguments and takes one of three paths:
+claudette looks at its arguments and takes one of four paths:
 
 | Arguments | Path | How tools reach this machine |
 |---|---|---|
@@ -21,8 +21,8 @@ Each run serves the project over SFTP on a Unix socket that the helper serves on
 `sshfs -o passive` mounts it. claude runs in the mounted project:
 
 - The remote folder is `~/.claudette/ws/<machine>/<name>-<hash>`. `<machine>` is a hash of this
-  machine's OS identity (the hardware UUID on macOS, `machine-id` on Linux), so nothing is stored and
-  renaming the Mac changes nothing; `<hash>` is of the project's real path. Each project, and so each
+  machine's OS identity (the hardware UUID on macOS, `machine-id` on Linux), which stays the same
+  when the machine is renamed; `<hash>` is of the project's real path. Each project, and so each
   worktree, has its own folder.
 - The mount is read-only, except for Claude Code's own files: `.claude/`, `.mcp.json` and
   `CLAUDE*.md`. `.git` and `node_modules` are not served, and neither is what git ignores
@@ -38,8 +38,7 @@ Each run serves the project over SFTP on a Unix socket that the helper serves on
   workspace, Claude Code's own state (`~/.claude`, `~/.claude.json`) and its installation. It cannot
   read other projects or write outside them. bubblewrap enforces this on Linux, `sandbox-exec` on
   macOS; a remote machine with neither refuses the session. On macOS the profile leaves the login
-  Keychain reachable: reading and updating a generic password, through the `security` tool and
-  through Security.framework, was tested under it.
+  Keychain reachable, where Claude Code keeps its login.
 - The mount and the run's sockets go away when claude exits, however it exits. If the mount ends
   early (sshfs crashed), claudette says so on stderr.
 
@@ -50,9 +49,9 @@ still goes through the local tools.
 ### The near end of a mount
 
 Every mount of this machine (the project, the sessions folder, your user content, the plugins) goes
-through the helper on the remote machine (`__helper sftp`), which sshfs talks to in place of a plain
-relay to the run's socket. On a slow link each request claude makes through a mount is claude
-waiting, one after another, so the near end answers what it already knows:
+through the helper on the remote machine (`__helper sftp`), which sshfs talks to. On a slow link
+each request claude makes through a mount is claude waiting, one after another, so the near end
+answers what it already knows:
 
 - **A warm start.** Before the run starts, claudette asks each mount's own server here for what claude
   reads first: the server's greeting, the project root's listing, `.claude/` and `.mcp.json`, your
@@ -60,14 +59,14 @@ waiting, one after another, so the near end answers what it already knows:
   its auto memory. Markdown and JSON files up to 64 KB come with their contents, up to 256 KB a
   mount. It travels with the run's first frames. Since the answers come from the same server, hidden
   names stay hidden and settings files arrive as their views. The mounts come up, and claude starts,
-  without waiting for the local machine.
+  without waiting for this machine.
 - **A short cache.** Attributes and complete listings, warm or fetched, answer for 10 s; a complete
-  listing also answers that a name is not there. sshfs's own cache, which kept them for 20 s, is off
-  under the near end. A change made through the mount drops what it touches. A change made on the
-  local machine shows within those 10 s, as it showed within sshfs's 20 s before.
+  listing also answers that a name is not there. sshfs's own cache is off under the near end. A
+  change made through the mount drops what it touches. A change made on this machine shows within
+  those 10 s.
 - **Write-behind** for transcripts (see [Sessions](#sessions)).
 
-Anything else goes to the local machine as before.
+Anything else goes to this machine.
 
 The environment prompt includes the working directory's and its ancestors' memory files. When a local
 Read, Edit, Write or NotebookEdit first touches a file below a working directory, the tool result also
@@ -77,18 +76,16 @@ loading of subdirectory memory without repeating the files already in the prompt
 
 ## The helper
 
-Sessions run under the helper: claudette's own binary, run on the remote machine. Nothing is
-installed: on a session's first connection claudette checks for the build for the remote
-machine's platform in `~/.claudette/bin/<sha256 prefix>/claudette` and copies it there if it
-is missing (a temporary name, checked against its checksum, then renamed). A release carries builds
-for macOS and Linux on arm64 and x86-64 next to the executable, so a
-local Linux machine can drive a Mac and the other way round. `claudette +doctor` makes the same
-check and reports the helper's version.
+Sessions run under the helper: claudette's own binary, run on the remote machine. claudette puts it
+there itself: on a session's first connection it checks for the build for the remote machine's
+platform in `~/.claudette/bin/<sha256 prefix>/claudette` and copies it there if it is missing (a
+temporary name, checked against its checksum, then renamed). A release carries builds for macOS
+and Linux on arm64 and x86-64 next to the executable, so a local Linux machine can drive a Mac and
+the other way round. `claudette +doctor` makes the same check and reports the helper's version.
 
 A session holds its builds open from its start. `claudette +update` renames new builds over them,
 so a session that started before reconnects to the helper it started with, and copies that build
-again if the remote machine removed it, rather than a build whose checksum it never took. The next
-session runs the new build on both machines.
+again if the remote machine removed it. The next session runs the new build on both machines.
 
 Local machines on different versions share the remote machine's `~/.claudette/bin`, each running
 its own build. Each holder keeps a shared lock on its build's folder (`.lock`) while it lives. After
@@ -101,8 +98,8 @@ For each run the helper starts a holder, detached from ssh, with its state in
 `/tmp/claudette-<run>.*` (mode 0600, removed at the end). The holder runs claude (on a terminal
 it owns for the interactive interface, on pipes otherwise) and serves the run's Unix sockets: the
 local tools, the permission hook, the mounts, the settings callbacks. ssh's own stdio carries
-everything, as numbered frames each side acknowledges, in place of `ssh -R` forwards, so a run that
-crashes leaves nothing on the shared ssh connection.
+everything, as numbered frames each side acknowledges, so a run that crashes leaves nothing on the
+shared ssh connection.
 
 Nothing private goes on the remote command line, which any user of the remote machine can read
 (`ps`). claude's environment comes with the run's first frame and the holder sets it; the session's
@@ -112,8 +109,7 @@ by the holder and removed at the end. The first connection sends them right behi
 without waiting for the helper's. A command passed through as is (`claude auth`, `--version`) runs
 under a holder the same way, with only its environment and the socket for links and the clipboard.
 
-When the connection drops (the local machine sleeps, the network changes, ssh dies), the session waits
-instead of ending:
+When the connection drops (this machine sleeps, the network changes, ssh dies), the session waits:
 
 - claude keeps running on the remote machine. Its reads through the mounts, its tool calls and
   messages to it simply wait; nothing fails.
@@ -132,8 +128,8 @@ A project's sessions live on this machine, in `~/.claude/projects/<project>` (or
 `CLAUDE_CONFIG_DIR`), where a local claude keeps them. Each run serves that folder over SFTP too. The
 remote machine mounts it, and the run's own Claude Code folder shows it as claude's sessions folder
 for the workspace, `projects/<workspace>` (see
-[Tools, settings and MCP servers](#tools-settings-and-mcp-servers)). It is a mount beside that folder
-rather than inside it, because neither macFUSE nor fusermount allows a mount on a FUSE volume. So,
+[Tools, settings and MCP servers](#tools-settings-and-mcp-servers)). It is a mount beside that
+folder, since neither macFUSE nor fusermount allows a mount on a FUSE volume. So,
 with no copying:
 
 - `--continue`, `--resume <id>` and the `/resume` list see every session of the project: the ones a
@@ -151,8 +147,9 @@ A transcript is written by the claude whose session it is and nobody else, so th
 sessions mount writes it behind. It keeps a copy of each transcript claude creates or appends to, as
 this machine has it (the same code turns the remote paths into this machine's), and answers claude's
 opens, writes, lookups and reads of it at once. Every write still leaves for this machine as it is
-made, in order, on a handle the near end chose, so the local machine never waits on an open and a hook here
-that reads the transcript finds what claude wrote before running it. This machine's answers are only
+made, in order, on a handle the near end chose, so claude never waits on this machine for an open,
+and a hook here that reads the transcript finds what claude wrote before running it. This machine's
+answers are only
 checked: a write it refuses fails claude's next write or close of that file, and an open it refuses
 drops the copy, so the transcript is this machine's to show again. The notice goes to stderr at once,
 or at the end of the session on a terminal, which claude's interface owns until then. While this
@@ -184,7 +181,7 @@ The project's two settings files reach claude through a view:
 - Rules and matchers that name a replaced tool (`Write`, `Edit|Write`) cover the local tool too, and
   `Bash(…)` rules hold for the local Bash.
 - What claude writes back, like an "always allow" saved for the project, is turned back first, so
-  `.claude/settings.local.json` on your local machine reads `"allow": ["Write"]`, as a local claude would
+  `.claude/settings.local.json` on this machine reads `"allow": ["Write"]`, as a local claude would
   have written it.
 
 ## Tools, settings and MCP servers
@@ -218,8 +215,8 @@ So each local machine's sessions use its own configuration, and the remote machi
 Your settings reach the remote claude through the same view as the project's: hooks and the status
 line call back here, and rules that name a replaced tool cover the local tool too. What belongs to
 this machine stays out: its login (`apiKeyHelper`, the cloud credential helpers, and the credentials
-in `env`), the `env` variables that name its paths or its sessions (see [configuration](configuration.md#configure)),
-its plugins and marketplaces, and
+in `env`), the `env` variables that name its paths or its sessions (see
+[configuration](configuration.md#configure)), its plugins and marketplaces, and
 `permissions.additionalDirectories` (applied here instead; see below).
 
 What the session saves to either file comes back to your `~/.claude`: an "always allow" saved to user
@@ -233,9 +230,8 @@ so the file reads `"allow": ["Write"]`, as a local claude would have written it.
 
 Two sessions lock and rewrite `.claude.json` through mounts of their own, so the folder's mount
 caches nothing (sshfs's directory cache and the kernel's name, attribute and, on macOS, data caches
-are off). With them on, one session saw the other's released lock for up to 20 s, or, on macOS,
-wrote over the other's change. Reads of state cost about half a millisecond, to a server on the
-same machine.
+are off). A cached entry would show one session a lock the other has released or, on macOS, let it
+write over the other's change.
 
 Your `~/.claude/CLAUDE.md` goes in the environment prompt, with the project's. Imports in those
 files are expanded locally using Claude Code's rules: relative paths resolve from the importing
@@ -247,7 +243,7 @@ Some settings mean something only for the tools, which claude sees as MCP tools 
 them to. claudette applies them itself, from every settings file claude loads (user, project,
 local, the caller's `--settings`) and from `--allowedTools` and `--disallowedTools`:
 
-- `Bash(…)` rules, as before.
+- `Bash(…)` rules.
 - `Read(…)` and `Edit(…)` path rules, with Claude Code's semantics: gitignore patterns anchored by
   `//`, `~/`, `/` (the settings file's own root) or the working directory; deny beats ask beats
   allow; `Read` covers Read, Glob and Grep, `Edit` covers Edit, Write and NotebookEdit, and a `Read`
@@ -294,7 +290,7 @@ On a name clash the host's servers win, then claudette's own (local scope over u
 `${VAR}` and `${VAR:-default}` expand from this machine's environment, for remote servers too.
 
 - Servers that run here reach claude through the relay or a socket the helper serves, so a server on
-  the local machine's `localhost` (T3 Code runs one) works, and tokens in headers stay on the local machine. The
+  this machine's `localhost` (T3 Code runs one) works, and tokens in headers stay on this machine. The
   bridge forwards MCP tools, resources, prompts, completions and server notifications unchanged. For
   Streamable HTTP it also keeps the optional GET event stream open and resumes it after a disconnect,
   and falls back to SSE at the same URL when the server refuses the first POST. WebSocket servers
@@ -334,7 +330,7 @@ and local settings as `--setting-sources` loads them, the caller's `--settings`,
 settings files, which win; or, when none names a plugin, by its manifest's `defaultEnabled` (on
 unless it says `false`). Each is served read-only over SFTP, mounted at
 `/tmp/claudette-<run>.plugins/<name>-<marketplace>`, and loaded with `--plugin-dir`, so its skills,
-agents, commands and output styles come from the local machine. The view of the project's settings and the
+agents, commands and output styles come from this machine. The view of the project's settings and the
 caller's `--settings` leave out `enabledPlugins` and `extraKnownMarketplaces`, so the remote claude
 installs and loads none of the remote machine's plugins; a save of the project's settings keeps
 them as they are in the file here.
@@ -372,11 +368,13 @@ Nothing is installed on the remote machine.
 
 The helper removes ssh's variables (`SSH_*`) from its environment as it starts, so the remote
 claude, and everything the helper and claude start, sees no ssh session. Claude Code then acts as it
-does at a desk: it opens links with `BROWSER` and, on macOS, copies with `pbcopy` instead of OSC 52.
+does in a desktop session: it opens links with `BROWSER` and, on macOS, copies with `pbcopy` instead
+of OSC 52.
 
-The run's setup writes scripts to `$T.bin`, which goes first on `PATH`: `pbcopy` and `pbpaste` run
-`__helper copy <socket>` and `__helper paste <socket>`; when `browser` is set, `claudette-browser`,
-exported as `BROWSER`, and `xdg-open` run `__helper open <socket> <url>`. The socket is forwarded to
+The run's setup writes scripts to `/tmp/claudette-<run>.bin`, which goes first on `PATH`: `pbcopy`
+and `pbpaste` run `__helper copy <socket>` and `__helper paste <socket>`; when `browser` is `managed`
+or `installed`, `claudette-browser`, exported as `BROWSER`, and `xdg-open` run
+`__helper open <socket> <url>`. The socket is forwarded to
 this machine. A request is one line, `open <port> <token> <time zone>`, `copy` (the copied text
 follows) or `paste`, and the answer is `ok` (then the clipboard, for `paste`) or the error, which the
 helper prints before failing. The clipboard here is `pbcopy` and `pbpaste` on macOS, and on Linux
@@ -386,11 +384,12 @@ Opening the link is [viahost](https://github.com/oshinop/viahost)'s, which claud
 library: the helper runs its remote side on the forwarded socket, and claudette serves its local
 side, with the profiles in `~/.config/claudette/browser`. The window goes online through `ssh -D` to
 the remote machine, so sshd there has to allow TCP forwarding. With `managed` the window is
-viahost's managed browser, Camoufox at the release viahost pins, which `claudette +setup` has viahost
-download, fetching only the files this machine uses and checking them against the digest viahost carries; it presents a made-up computer for each
-remote machine (viahost's design describes how it is drawn). When claudette moves to a newer pin,
-`+setup --unanswered`, which the install script and `+update` run, downloads it, in a terminal. With `installed` it is the installed browser: a new profile of the default browser, started
-with only its proxy and WebRTC settings. Opening a link never asks anything.
+viahost's managed browser, Camoufox at the release viahost pins, which `claudette +setup` has
+viahost download, fetching only the files this machine uses and checking them against the digest
+viahost carries; it presents a made-up computer for each remote machine (viahost's design describes
+how it is drawn). When claudette moves to a newer pin, `+setup --unanswered` downloads it, in a
+terminal. With `installed` it is the installed browser: the default browser in a profile of its own
+for each remote machine, started with only its proxy and WebRTC settings.
 
 `+setup` treats a key that is in neither `config.toml` nor a `CLAUDETTE_*` variable as unanswered;
 every answer, `none` included, is written, so a question once answered is never asked again by
@@ -406,15 +405,15 @@ claudette takes the place of that program. It starts the real `claude` on the re
 
 ```mermaid
 sequenceDiagram
-  participant Host as Host + Agent SDK (local machine)
-  participant Claudette as claudette (local machine)
+  participant Host as Host + Agent SDK (this machine)
+  participant Claudette as claudette (this machine)
   participant Claude as claude (remote, over ssh)
   Host->>Claudette: claude --input-format stream-json …
   Claudette->>Claude: same args − built-in Read/Write/Edit/Glob/Grep/Bash
   Host->>Claudette: initialize
   Claudette->>Claude: initialize + sdk server "cc" (with its handshake), toolAliases, local environment
   Claude->>Claudette: control_request mcp_message {server "cc", tools/call Edit}
-  Note over Claudette: runs Edit on the local machine, answers claude itself
+  Note over Claudette: runs Edit on this machine, answers claude itself
   Claude->>Claudette: can_use_tool mcp__cc__Bash
   Claudette->>Host: can_use_tool Bash (built-in name, command-prefix suggestion)
   Claude->>Claudette: assistant / tool events
@@ -423,8 +422,7 @@ sequenceDiagram
 
 The remote claude runs with its built-in file and shell tools turned off. claudette offers local
 versions with the same names and inputs as an MCP server called `cc`, which it serves itself over the
-control channel. The server's handshake goes out with `initialize`, which saves claude two round
-trips.
+control channel. The server's handshake goes out with `initialize`, so claude does not wait for it.
 
 The host never sees the `mcp__cc__` names or the remote folder. Tool calls show up as `Read`, `Edit`
 and `Bash` with local paths, and permission requests reach the host under the same names. In
@@ -464,7 +462,7 @@ flowchart LR
 claude lists the tools as `mcp__cc__Read`, `mcp__cc__Edit` and so on. Its stdio MCP server for them
 is the helper (`__helper mcp`), which answers the handshake (`initialize`, `tools/list`, the
 `server/discover` probe) from the tool list sent with the run, and passes everything else, tool
-calls first, to this machine's socket: claude starts with its tools three round trips sooner. On
+calls first, to this machine's socket, so the handshake never crosses the link. On
 this machine the sockets sit in the run's folder (mode 0700, see below). On the remote machine the
 holder creates their ends with mode 0600 and removes them when the run ends.
 
@@ -481,7 +479,7 @@ the session is working, idle or waiting for input; claude doesn't wait on them (
 Each carries the remote machine's time of sending, and this machine lets an older one's status be,
 since two of them can arrive out of order.
 
-The local machine's environment, git status and `CLAUDE.md` files go in `--append-system-prompt`. Sessions
+This machine's environment, git status and `CLAUDE.md` files go in `--append-system-prompt`. Sessions
 are in the mounted sessions folder, as with the relay, so `claudette --continue` and
 `--resume <id>` pick up sessions that T3 Code or Paseo started too.
 
@@ -489,8 +487,8 @@ are in the mounted sessions folder, as with the relay, so `claudette --continue`
 
 Claude Code's ListAgents and SendMessage find sessions through a registry shared by every claude of
 the user (`~/.claude/sessions`). On the remote machine that would be every session there: other
-local machines' on the same account, and ones started on it directly. So the built-ins stay off, and local
-versions with the same names and inputs reach this machine's claudette sessions only:
+local machines' on the same account, and ones started on it directly. So the built-ins stay off, and
+local versions with the same names and inputs reach this machine's claudette sessions only:
 
 ```mermaid
 flowchart LR
@@ -501,7 +499,7 @@ flowchart LR
   subgraph mini[Remote machine]
     CB[claude B's inbox, in its run's private folder]
   end
-  B -->|ssh, nc -U| CB
+  B -->|its holder, then claudette-inbox| CB
 ```
 
 - **No registry.** Each run has a folder `claudette-<pid>-XXXXXX` in this user's runtime folder:
@@ -530,8 +528,7 @@ flowchart LR
 - **Background sessions are refused**: `claude agents`, `attach`, `respawn`, `stop`, `kill`, `rm`,
   `logs` and `--bg` would run sessions in Claude Code's background service on the remote machine,
   which hosts every background session of the remote user: one handed to it from a claudette
-  session leaves the sandbox (tested on Linux with Claude Code's service, and on macOS with
-  `sandbox-exec` and a stand-in service), and it outlives the run's sockets. Inside a session, `/bg`,
+  session leaves the sandbox, and it outlives the run's sockets. Inside a session, `/bg`,
   `←` on an empty prompt and "Move to background and exit" would do the same, so claudette turns
   agent view off there (`disableAgentView` in its `--settings`, `CLAUDE_CODE_DISABLE_AGENT_VIEW` in the
   environment).

@@ -7,8 +7,8 @@ What works differently from Claude Code running on your local machine, and what 
 ## Where it runs
 
 - The local machine can be macOS or Linux. Windows isn't supported.
-- The remote machine can be Linux or macOS. Linux remotes are the supported setup; a Mac remote should
-  work but hasn't been verified in whole sessions yet.
+- The remote machine can be Linux or macOS. Linux is the supported remote machine; a Mac should work
+  but is untested as a remote machine.
 - The remote machine needs Claude Code 2.1.319 or later. `claudette +doctor` warns about an older
   one.
 
@@ -29,9 +29,9 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
   (see [usage](usage.md#prefer-a-host-to-claude-codes-interface)).
 - The tools that run on your local machine show up as `mcp__cc__Read`, `mcp__cc__Bash` and so on.
 - `/rewind` can't undo the local machine tools' edits. Use git for that.
-- If you start the interface with a prompt (`claude "fix it"`), the first turn gets the local machine tools
-  only through tool search, as deferred tools. Typing the prompt into the interface instead avoids
-  this; setting `alwaysLoad` on the server or `MCP_CONNECTION_NONBLOCKING=0` doesn't.
+- If you start the interface with a prompt (`claude "fix it"`), the first turn gets the local
+  machine's tools only through tool search, as deferred tools. Typing the prompt into the interface
+  avoids this.
 - `/mcp` lists a server called `claudette-inbox`. It has no tools; it delivers messages from your
   other sessions.
 
@@ -41,7 +41,7 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
   `CLAUDE.md` files, MCP servers and enabled plugins all come from the local machine. The rest of
   `~/.claude`, and the preferences in `~/.claude.json`, aren't used.
 - Onboarding and the "trust this folder" prompt belong to the remote machine. You answer them there
-  once, and every local machine using that machine shares the answer.
+  once, for every local machine that connects to it.
 - The remote machine's own plugins and MCP servers are never loaded.
 - If a session changes your settings or keybindings, the change reaches your next session, not the
   one that's running.
@@ -67,8 +67,7 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
 - `claude mcp serve` isn't available.
 - The local machine's organization MCP policy isn't applied: `managed-mcp.json`, and
   `managedMcpServers`, `allowedMcpServers` and `deniedMcpServers` in its managed settings.
-- claude.ai connectors (the ones you add at claude.ai) don't load: claudette starts the remote claude
-  with `--strict-mcp-config` to keep the remote machine's own servers out, and that also turns them off.
+- claude.ai connectors (the ones you add at claude.ai) don't load.
 
 ## Sessions talking to each other
 
@@ -79,8 +78,8 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
 
 ## Connection and speed
 
-- Each local tool call makes a round trip to the remote machine, and each session start takes a
-  round trip or two longer than a local one ([latency](latency.md)). A direct connection, such as
+- Each local tool call makes a round trip to the remote machine, and each session start takes a few
+  round trips longer than a local one ([latency](latency.md)). A direct connection, such as
   Tailscale between the two machines, keeps this short.
 - While the local machine sleeps or is offline, the session waits on the remote machine and carries on when
   the local machine is back.
@@ -94,8 +93,8 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
 
 ## Smaller differences
 
-- On a Mac remote, a second session in a project that already has one works in a folder next to the
-  usual one. Its transcripts still go to the same place on the local machine.
+- On a Mac remote machine, a second session in a project that already has one works in a folder
+  next to the usual one. Its transcripts still go to the same place on the local machine.
 - Background Bash commands write to a file that the model reads. Hosts that show Claude Code's own
   background-task output live, as T3 Code does, see only the final result.
 - Claude Code's temporary files on the remote machine are deleted when the session ends.

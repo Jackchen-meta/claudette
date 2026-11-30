@@ -1,12 +1,12 @@
 #!/bin/sh
 # A remote machine to try claudette against by hand: the test image's `remote` container on
-# 127.0.0.1:2222 (tests/docker/playground.yaml), with internet access and its own Claude Code login.
+# 127.0.0.1:2222 (tests/docker/playground.yaml), with internet access; Claude Code's login there is
+# kept in a volume.
 #   scripts/playground.sh up              build claudette for this machine and the container, start
 #                                         the container, set up ssh to it
-#   scripts/playground.sh login           sign Claude Code in, in the container (kept in a volume)
-#   eval "$(scripts/playground.sh env)"   point claudette at the container, with that login
+#   eval "$(scripts/playground.sh env)"   point claudette at the container, using its Claude Code login
 #   eval "$(scripts/playground.sh env mock)"
-#                                         the same, with Claude Code talking to the mock API instead
+#                                         the same, with Claude Code talking to the mock API
 #   scripts/playground.sh scenario <id> '<steps>'
 #                                         script the mock API: put [[scenario:<id>]] in a prompt and
 #                                         each model request plays the next step, a tool call or a text
@@ -78,20 +78,18 @@ EOF
   if docker compose exec -T -u remote remote claude auth status >/dev/null 2>&1; then
     login="Claude Code is signed in."
   else
-    login="Claude Code is not signed in yet: scripts/playground.sh login (or use mock)."
+    login="Claude Code is not signed in: run claudette in a terminal to sign in, or use the mock API."
   fi
   cat <<EOF
 
 The playground is up. $login
-  eval "\$(scripts/playground.sh env)"        point claudette at it, with the container's login
-  eval "\$(scripts/playground.sh env mock)"   the same, with the mock API
+  eval "\$(scripts/playground.sh env)"        point claudette at the container, using its Claude Code login
+  eval "\$(scripts/playground.sh env mock)"   the same, with Claude Code talking to the mock API
 EOF
 }
 
 case "${1:-}" in
   up) up ;;
-  login)
-    docker compose exec -it -u remote remote claude auth login ;;
   scenario)
     [ "$#" -eq 3 ] || die "usage: scripts/playground.sh scenario <id> '<steps json>'"
     docker compose exec -T -e ID="$2" -e STEPS="$3" remote node -e '
@@ -121,6 +119,7 @@ case "${1:-}" in
       *" -v "* | *" --volumes "*) rm -f "$STATE/id_ed25519" "$STATE/known_hosts" "$STATE/ssh_config" ;;
     esac ;;
   *)
-    sed -n '2,17s/^# \{0,1\}//p' "$0" >&2
+    [ -n "${1:-}" ] && echo "playground: unknown command '$1'" >&2
+    sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
     exit 2 ;;
 esac

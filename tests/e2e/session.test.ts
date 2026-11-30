@@ -618,7 +618,7 @@ describe("one-shot invocations", () => {
   test("+doctor exits with status 0 when all checks pass, and says links are left to the remote machine until a browser is chosen", () => {
     const doctor = Bun.spawnSync(["claudette", "+doctor"]);
     expect(doctor.exitCode).toBe(0);
-    expect(doctor.stdout.toString()).toMatch(/^ {2}links +left to the remote machine; `claudette \+setup` can open them here$/m);
+    expect(doctor.stdout.toString()).toMatch(/^ {2}links +left to the remote machine; `claudette \+setup` can change that$/m);
   });
 
   test("without a terminal, +setup --unanswered asks nothing and names the settings still unanswered", () => {

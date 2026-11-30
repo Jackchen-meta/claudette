@@ -19,10 +19,10 @@ claudette 根据参数选择以下路径之一：
 
 每次运行都通过 SFTP 提供项目，由辅助程序在远程机器上提供 Unix socket，供 `sshfs -o passive` 挂载。claude 在挂载后的项目中运行：
 
-- 远程目录为 `~/.claudette/ws/<machine>/<name>-<hash>`。`<machine>` 是本机操作系统身份标识的哈希值（macOS 上为硬件 UUID，Linux 上为 `machine-id`），因此无需存储任何标识，给 Mac 改名也不会产生影响；`<hash>` 是项目真实路径的哈希值。每个项目、也就是每个 worktree，都有自己的目录。
+- 远程目录为 `~/.claudette/ws/<machine>/<name>-<hash>`。`<machine>` 是本机操作系统身份标识的哈希值（macOS 上为硬件 UUID，Linux 上为 `machine-id`），给机器改名后它保持不变；`<hash>` 是项目真实路径的哈希值。每个项目、也就是每个 worktree，都有自己的目录。
 - 挂载为只读，Claude Code 自身的文件除外：`.claude/`、`.mcp.json` 和 `CLAUDE*.md`。不会提供 `.git`、`node_modules`，以及 git 忽略的内容（由 `.gitignore` 文件、`.git/info/exclude`、全局排除文件指定），因此远程 Claude Code 的文件索引看到的内容与本地 claude 的 `@` 文件选择器相同，绝不会通过网络遍历构建输出。Claude Code 自身的文件即使被忽略也会显示；在其设置中指定 `"respectGitignore": false` 也会提供被忽略的文件。无法通过 `..` 或符号链接访问项目之外的内容。
 - 在 Linux 上，bubblewrap 为每个会话在固定目录处提供独立挂载，因此同一项目中的会话绝不会共用挂载。没有 bubblewrap 时（macOS），挂载点就是该目录本身；若另一个会话已占用它，则使用其同级目录。
-- 远程 claude 始终受限运行：在远程主目录中，它只能看到工作区、Claude Code 自身的状态（`~/.claude`、`~/.claude.json`）和安装目录。它不能读取其他项目，也不能在这些范围之外写入。Linux 上由 bubblewrap 强制执行，macOS 上由 `sandbox-exec` 强制执行；两者都没有的远程机器会拒绝启动会话。在 macOS 上，沙箱配置允许访问登录钥匙串：已在该配置下测试通过 `security` tool 和 Security.framework 读取、更新通用密码。
+- 远程 claude 始终受限运行：在远程主目录中，它只能看到工作区、Claude Code 自身的状态（`~/.claude`、`~/.claude.json`）和安装目录。它不能读取其他项目，也不能在这些范围之外写入。Linux 上由 bubblewrap 强制执行，macOS 上由 `sandbox-exec` 强制执行；两者都没有的远程机器会拒绝启动会话。在 macOS 上，沙箱配置允许访问登录钥匙串，Claude Code 的登录信息保存在其中。
 - 无论 claude 如何退出，挂载和本次运行的 socket 都会被移除。如果挂载提前结束（sshfs 崩溃），claudette 会在 stderr 上报告。
 
 远程 claude 通过挂载自行加载项目的设置、skill、命令、agent 和输出样式；`@` 引用和自动补全也会显示你的文件。它自身的文件和 shell 操作仍通过本地 tool 执行。
@@ -30,30 +30,30 @@ claudette 根据参数选择以下路径之一：
 <a id="the-near-end-of-a-mount"></a>
 ### 挂载的近端
 
-本机的每个挂载（项目、会话目录、用户内容、插件）都经过远程机器上的辅助程序（`__helper sftp`）；sshfs 与它通信，而不是直接中继到本次运行的 socket。在慢速连接上，claude 通过挂载发出的每个请求都会让它依次等待，因此近端（near end）会直接回答已经知道的内容：
+本机的每个挂载（项目、会话目录、用户内容、插件）都经过远程机器上的辅助程序（`__helper sftp`），sshfs 与它通信。在慢速连接上，claude 通过挂载发出的每个请求都会让它依次等待，因此近端（near end）会直接回答已经知道的内容：
 
-- **预热（warm start）。** 运行开始前，claudette 会向本机各挂载对应的服务器请求 claude 最先读取的内容：服务器问候消息、项目根目录列表、`.claude/` 和 `.mcp.json`、你的 skill、agent、命令和输出样式、插件视图、会话目录列表及其自动记忆。大小不超过 64 KB 的 Markdown 和 JSON 文件会附带内容，每个挂载总计最多 256 KB。这些内容随本次运行的首批帧一起传输。由于回答来自同一个服务器，隐藏名称仍然隐藏，设置文件也以其视图形式到达。挂载就绪、claude 启动时，无需等待本地机器。
-- **短时缓存。** 无论来自预热还是后续获取，属性和完整目录列表都可在 10 s 内用于回答请求；完整列表也能回答某个名称不存在。近端下方会关闭 sshfs 自带的缓存，它原本会保留这些内容 20 s。通过挂载进行的变更会使受影响的缓存失效。本地机器上的变更会在这 10 s 内可见，就像之前会在 sshfs 的 20 s 内可见一样。
+- **预热（warm start）。** 运行开始前，claudette 会向本机各挂载对应的服务器请求 claude 最先读取的内容：服务器问候消息、项目根目录列表、`.claude/` 和 `.mcp.json`、你的 skill、agent、命令和输出样式、插件视图、会话目录列表及其自动记忆。大小不超过 64 KB 的 Markdown 和 JSON 文件会附带内容，每个挂载总计最多 256 KB。这些内容随本次运行的首批帧一起传输。由于回答来自同一个服务器，隐藏名称仍然隐藏，设置文件也以其视图形式到达。挂载就绪、claude 启动时，无需等待本机。
+- **短时缓存。** 无论来自预热还是后续获取，属性和完整目录列表都可在 10 s 内用于回答请求；完整列表也能回答某个名称不存在。近端下方会关闭 sshfs 自带的缓存。通过挂载进行的变更会使受影响的缓存失效。本机上的变更会在这 10 s 内可见。
 - 为会话记录（transcript）提供**后写（write-behind）**（参见[会话](#sessions)）。
 
-其余请求仍像之前一样发往本地机器。
+其余请求发往本机。
 
 环境提示词包含工作目录及其祖先目录的记忆文件。当本地 Read、Edit、Write 或 NotebookEdit 首次操作某个工作目录下的文件时，tool 结果还会包含该路径上每个尚未加载的 `CLAUDE.md`、`.claude/CLAUDE.md` 和 `CLAUDE.local.md`，最近的目录排在最后。`Read` 拒绝规则会跳过相应记忆文件。这与 Claude Code 延迟加载子目录记忆的行为一致，也不会重复提示词中已有的文件。
 
 <a id="the-helper"></a>
 ## 辅助程序
 
-会话在辅助程序下运行；它就是运行在远程机器上的 claudette 二进制文件。无需安装任何东西：会话首次连接时，claudette 会检查 `~/.claudette/bin/<sha256 prefix>/claudette` 中是否已有远程机器平台对应的构建产物；如果没有，就复制过去（先使用临时名称，校验和验证通过后再重命名）。发行版在可执行文件旁附带 macOS 和 Linux 的 arm64、x86-64 构建产物，因此 本地 Linux 机器可以驱动 Mac，反过来也一样。`claudette +doctor` 会执行同样的检查，并报告辅助程序的版本。
+会话在辅助程序下运行；它就是运行在远程机器上的 claudette 二进制文件。claudette 会自行把它放到远程机器上：会话首次连接时，它会检查 `~/.claudette/bin/<sha256 prefix>/claudette` 中是否已有远程机器平台对应的构建产物；如果没有，就复制过去（先使用临时名称，校验和验证通过后再重命名）。发行版在可执行文件旁附带 macOS 和 Linux 的 arm64、x86-64 构建产物，因此本地 Linux 机器可以驱动 Mac，反过来也一样。`claudette +doctor` 会执行同样的检查，并报告辅助程序的版本。
 
-会话从启动起就一直保持其构建产物的文件句柄打开。`claudette +update` 会通过重命名，用新构建产物覆盖它们，因此此前启动的会话会重新连接到启动时的辅助程序；如果远程机器删除了它，还会重新复制那个构建产物，而不是使用从未计算过校验和的其他构建产物。下一个会话会在两台机器上运行新构建产物。
+会话从启动起就一直保持其构建产物的文件句柄打开。`claudette +update` 会通过重命名，用新构建产物覆盖它们，因此此前启动的会话会重新连接到启动时的辅助程序；如果远程机器删除了它，还会重新复制那个构建产物。下一个会话会在两台机器上运行新构建产物。
 
 运行不同版本的多台本地机器共用远程机器上的 `~/.claudette/bin`，各自运行自己的构建产物。每个守护进程在存活期间都对其构建产物所在的文件夹持有共享锁（`.lock`）。每次上传后，新构建产物会清理该目录：保留最近复制的两个构建产物以及任何被守护进程锁定的构建产物，其余的删除。如果构建产物仍然不见了（被手动删除，或在新守护进程拿到锁之前的瞬间被删除），终端会话或 `-p` 会话中 claudette 的 PreToolUse hook 会拒绝之后的每次调用，因为它已无法按你的权限规则进行检查。
 
-每次运行时，辅助程序都会启动一个脱离 ssh 的守护进程，将状态保存在 `/tmp/claudette-<run>.*` 中（权限为 0600，结束时移除）。守护进程运行 claude（交互界面使用它自己持有的终端，其他情况使用管道），并提供本次运行的 Unix socket：本地 tool、权限 hook、挂载和设置回调。所有内容都通过 ssh 自身的 stdio 传输，采用双方分别确认的编号帧，而不是 `ssh -R` 转发，因此某次运行崩溃时，不会在共享 ssh 连接上留下任何东西。
+每次运行时，辅助程序都会启动一个脱离 ssh 的守护进程，将状态保存在 `/tmp/claudette-<run>.*` 中（权限为 0600，结束时移除）。守护进程运行 claude（交互界面使用它自己持有的终端，其他情况使用管道），并提供本次运行的 Unix socket：本地 tool、权限 hook、挂载和设置回调。所有内容都通过 ssh 自身的 stdio 传输，采用双方分别确认的编号帧，因此某次运行崩溃时，不会在共享 ssh 连接上留下任何东西。
 
 私密内容不会出现在远程命令行上，因为远程机器上的任何用户都能读取命令行（`ps`）。claude 的环境随本次运行的第一帧到达，由守护进程设置；会话设置、追加的系统提示词（你的 `CLAUDE.md` 文件、git 状态）、MCP 配置和挂载预热数据则是仅远程用户可读的文件，在启动帧之前以帧形式发送，由守护进程写入，结束时移除。首次连接会在自己的问候消息之后立即发送它们，无需等待辅助程序的问候消息。原样透传的命令（`claude auth`、`--version`）同样在守护进程下运行，只带上它的环境以及用于链接和剪贴板的 socket。
 
-连接中断时（本地机器休眠、网络切换、ssh 终止），会话会等待，而不是结束：
+连接中断时（本机休眠、网络切换、ssh 终止），会话会等待：
 
 - claude 继续在远程机器上运行。它通过挂载发出的读取、tool call 以及发给它的消息只会等待，不会失败。
 - claudette 会通过新的 ssh 连接重连，首次等待一秒，随后逐步退避至每 15 秒一次，并在 stderr 上报告。双方都会重发对方尚未确认的帧，因此不会丢失或重复任何内容。
@@ -64,7 +64,7 @@ claudette 根据参数选择以下路径之一：
 <a id="sessions"></a>
 ## 会话
 
-项目会话保存在本机的 `~/.claude/projects/<project>` 中（或 `CLAUDE_CONFIG_DIR` 下），与本地 claude 的保存位置相同。每次运行也会通过 SFTP 提供该目录。远程机器将其挂载，本次运行独有的 Claude Code 目录会将它呈现为工作区对应的 claude 会话目录 `projects/<workspace>`（参见[tool、设置和 MCP server](#tools-settings-and-mcp-servers)）。挂载点位于该目录旁，而非内部，因为 macFUSE 和 fusermount 都不允许在 FUSE 卷上挂载。因此，无需复制就能实现：
+项目会话保存在本机的 `~/.claude/projects/<project>` 中（或 `CLAUDE_CONFIG_DIR` 下），与本地 claude 的保存位置相同。每次运行也会通过 SFTP 提供该目录。远程机器将其挂载，本次运行独有的 Claude Code 目录会将它呈现为工作区对应的 claude 会话目录 `projects/<workspace>`（参见[tool、设置和 MCP server](#tools-settings-and-mcp-servers)）。挂载点位于该目录旁，因为 macFUSE 和 fusermount 都不允许在 FUSE 卷上挂载。因此，无需复制就能实现：
 
 - `--continue`、`--resume <id>` 和 `/resume` 列表能看到项目的每个会话：既包括切换前本地 claude 写下的，也包括通过终端或宿主（host）由 claudette 启动的。
 - 宿主能在预期位置找到会话记录（T3 Code 恢复线程前、SDK 的 `forkSession`），在本机创建的分支会话也能在远程机器上恢复。
@@ -92,8 +92,8 @@ claudette 根据参数选择以下路径之一：
 
 它的 Claude Code 目录（`CLAUDE_CONFIG_DIR`）是本次运行独有的，由远程机器上的辅助程序提供，通过 sshfs 挂载在 `/tmp/claudette-<run>.config`。各文件分别来自所属位置：
 
-- **来自本机**： `~/.claude/settings.json`、`keybindings.json`，以及 `skills`、`agents`、`commands` 和 `output-styles`。后四者来自你的只读挂载，无法通过它访问 `~/.claude` 中的其他内容（凭据、会话、历史、缓存）。插件来自各自独立的挂载（参见[插件](#plugins)）。
-- **来自远程用户，并由所有本地机器及远程机器上直接运行的 claude 共享**： `~/.claude.json`（初始引导、目录信任、账号）和 `~/.claude` 的其余内容（历史、插件、缓存）。
+- **来自本机**：`~/.claude/settings.json`、`keybindings.json`，以及 `skills`、`agents`、`commands` 和 `output-styles`。后四者来自你的只读挂载，无法通过它访问 `~/.claude` 中的其他内容（凭据、会话、历史、缓存）。插件来自各自独立的挂载（参见[插件](#plugins)）。
+- **来自远程用户，并由所有本地机器及远程机器上直接运行的 claude 共享**：`~/.claude.json`（初始引导、目录信任、账号）和 `~/.claude` 的其余内容（历史、插件、缓存）。
 - **登录信息**根本不在该目录中。`CLAUDE_SECURESTORAGE_CONFIG_DIR` 将其保留在 Claude Code 一贯使用的位置：macOS 上的钥匙串，Linux 上的 `~/.claude/.credentials.json`。
 
 因此，每台本地机器的会话使用各自的配置，远程机器自身的 `~/.claude/settings.json` 不参与其中。
@@ -102,13 +102,13 @@ claudette 根据参数选择以下路径之一：
 
 会话保存到这两个文件中任意一个的内容，都会回到你的 `~/.claude`：宿主或终端保存到用户设置中的“始终允许”、主题、`/config` 选项。claude 保存时会在原文件旁写入临时文件，再重命名覆盖原文件。辅助程序会将这种保存操作留在文件所属的一侧，并在落盘后立即发送到本机；claudette 会等到这些内容到达才结束。保存以变更的形式应用：会话相对于收到的初始内容修改的规则和键，会合入你当前的文件。因此本机专属的键会保留，你在此期间在本机做出的编辑也会保留，除非会话修改了同一个键。应用前会先撤销视图转换，因此文件中的内容是 `"allow": ["Write"]`，与本地 claude 写入的一致。
 
-两个会话通过各自的挂载锁定并改写 `.claude.json`，因此该目录的挂载不缓存任何内容（关闭 sshfs 的目录缓存，以及内核的名称、属性缓存；macOS 上还关闭数据缓存）。启用这些缓存时，一个会话最多会在另一个会话释放锁后 20 s 内仍看到该锁；在 macOS 上，还可能覆盖另一个会话的修改。状态读取访问的是同一台机器上的服务器，耗时约半毫秒。
+两个会话通过各自的挂载锁定并改写 `.claude.json`，因此该目录的挂载不缓存任何内容（关闭 sshfs 的目录缓存，以及内核的名称、属性缓存；macOS 上还关闭数据缓存）。缓存的条目会让一个会话看到另一个会话已经释放的锁；在 macOS 上，还会让它覆盖另一个会话的修改。
 
 你的 `~/.claude/CLAUDE.md` 会与项目的记忆文件一起进入环境提示词。这些文件中的导入会在本机按 Claude Code 的规则展开：相对路径从导入它的文件解析，`~/` 从主目录解析，按深度优先顺序处理，因此被导入的指令位于引用它的文件之前。循环和重复路径只包含一次，缺失的导入会跳过，导入最多深入四跳。
 
 有些设置只对 tool 有意义，但 claude 将这些 tool 视为 MCP tool，无法对它们应用相应设置。claudette 会自行应用这些设置，来源包括 claude 加载的每个设置文件（用户、项目、本地、调用方的 `--settings`），以及 `--allowedTools` 和 `--disallowedTools`：
 
-- `Bash(…)` 规则，与之前相同。
+- `Bash(…)` 规则。
 - `Read(…)` 和 `Edit(…)` 路径规则，遵循 Claude Code 的语义：以 `//`、`~/`、`/`（设置文件自身的根目录）或工作目录为锚点的 gitignore 模式；deny 优先于 ask，ask 优先于 allow；`Read` 覆盖 Read、Glob 和 Grep，`Edit` 覆盖 Edit、Write 和 NotebookEdit，`Read` 的 deny 还会阻止 Edit 和 Write。tool 运行时会再次检查 deny，因此任何批准（预先批准、模式、宿主的回答）都不能解除它，搜索也会排除被拒绝的文件。对于 ask 规则，远程 claude 会获得覆盖相应 `mcp__cc__*` tool 的 ask 规则，因此即使不带限定的 allow（`Write`）覆盖该 tool，调用仍会进入权限检查；随后 claudette 会批准 ask 规则未覆盖的调用，与该 allow 原本的作用一致。
 - `env`，用于本机启动的 Bash tool 命令、hook 和 MCP server（不包括提供商变量）。
 - `permissions.additionalDirectories`（`~/` 和相对路径按 Claude Code 的方式展开）：为本地 tool 添加工作目录，与 `--add-dir` 的效果相同。
@@ -136,7 +136,7 @@ claude mcp remove docs
 
 名称冲突时，宿主的服务器优先，其次是 claudette 自己的服务器（本地作用域优先于用户作用域），然后依次是 `~/.claude.json` 的本地作用域、项目的 `.mcp.json`、`~/.claude.json` 的用户作用域。`${VAR}` 和 `${VAR:-default}` 从本机环境展开，远程服务器也一样。
 
-- 本机运行的服务器通过中继或辅助程序提供的 socket 连接到 claude，因此本地机器 `localhost` 上的服务器（T3 Code 会运行一个）也能正常工作，请求头中的令牌始终留在本地机器上。桥接会原样转发 MCP tool、资源、提示词、补全和服务器通知。对于 Streamable HTTP，它还会保持可选的 GET 事件流打开，并在断开后恢复；如果服务器拒绝第一个 POST，则改用同一 URL 上的 SSE。WebSocket 服务器（`"type": "ws"`）也从本机连接。
+- 本机运行的服务器通过中继或辅助程序提供的 socket 连接到 claude，因此本机 `localhost` 上的服务器（T3 Code 会运行一个）也能正常工作，请求头中的令牌始终留在本机。桥接会原样转发 MCP tool、资源、提示词、补全和服务器通知。对于 Streamable HTTP，它还会保持可选的 GET 事件流打开，并在断开后恢复；如果服务器拒绝第一个 POST，则改用同一 URL 上的 SSE。WebSocket 服务器（`"type": "ws"`）也从本机连接。
 - 桥接声明 Claude Code 的客户端能力（根目录、表单和 URL 信息征询）。它自己用会话的本地文件夹回答 `roots/list`。在终端或 `-p` 会话中，信息征询通过 socket 发给 claude；在 SDK 会话中，中继把它作为 Claude Code 的 `elicitation` 控制请求发给宿主，再把宿主的回答交给服务器，宿主回答错误时交给服务器的是 `cancel`。
 - `headersHelper` 在本机按 Claude Code 的方式运行：在 shell 中运行，工作目录为项目文件夹（本地作用域、`.mcp.json`）、`~/.claude`（用户作用域）或插件根目录，最多运行十秒；由仓库或插件提供时不带类似凭据的环境变量；tool 调用得到 401 或 403 后会再次运行。
 - OAuth 也在本机运行，借助 `rmcp` 的授权支持：从服务器的 401 质询开始发现，除非 `oauth.clientId` 指定了客户端，否则进行动态客户端注册，使用 PKCE，以服务器的 URL 作为 `resource`，回调在本机回环地址的随机端口或 `oauth.callbackPort` 上接收。服务器的令牌、注册信息和客户端密钥保存在 `~/.config/claudette/mcp-oauth/<sha256>.json`（`0600`）中，按作用域、项目、名称、URL 和客户端 id 区分，因此以其他 URL 重新添加的服务器会重新开始。只有当服务器的 `headers` 和 `headersHelper` 都没有提供 `Authorization` 时，桥接才会发送令牌；令牌过期或调用得到 401 时会刷新，并重试该调用一次。
@@ -161,11 +161,11 @@ claude mcp remove docs
 <a id="links-and-the-clipboard"></a>
 ## 链接和剪贴板
 
-辅助程序启动时会从自己的环境中移除 ssh 的变量（`SSH_*`），因此远程 claude 以及辅助程序和 claude 启动的所有程序都看不到 ssh 会话。于是 Claude Code 的行为与在本机桌面上相同：用 `BROWSER` 打开链接，在 macOS 上用 `pbcopy` 而不是 OSC 52 复制。
+辅助程序启动时会从自己的环境中移除 ssh 的变量（`SSH_*`），因此远程 claude 以及辅助程序和 claude 启动的所有程序都看不到 ssh 会话。于是 Claude Code 的行为与在桌面会话中相同：用 `BROWSER` 打开链接，在 macOS 上用 `pbcopy` 而不是 OSC 52 复制。
 
-本次运行的准备脚本会在 `$T.bin` 中写入脚本，并把该目录放在 `PATH` 最前面：`pbcopy` 和 `pbpaste` 分别运行 `__helper copy <socket>` 和 `__helper paste <socket>`；设置了 `browser` 时，导出为 `BROWSER` 的 `claudette-browser` 和 `xdg-open` 运行 `__helper open <socket> <url>`。该 socket 转发到本机。请求只有一行：`open <端口> <令牌> <时区>`、`copy`（其后是复制的文本）或 `paste`；回复为 `ok`（`paste` 时其后是剪贴板内容）或错误，辅助程序会输出错误并以失败状态退出。本机的剪贴板在 macOS 上是 `pbcopy` 和 `pbpaste`，在 Linux 上，Wayland 会话使用 wl-clipboard，X11 会话使用 xclip 或 xsel。
+本次运行的准备脚本会在 `/tmp/claudette-<run>.bin` 中写入脚本，并把该目录放在 `PATH` 最前面：`pbcopy` 和 `pbpaste` 分别运行 `__helper copy <socket>` 和 `__helper paste <socket>`；`browser` 为 `managed` 或 `installed` 时，导出为 `BROWSER` 的 `claudette-browser` 和 `xdg-open` 运行 `__helper open <socket> <url>`。该 socket 转发到本机。请求只有一行：`open <端口> <令牌> <时区>`、`copy`（其后是复制的文本）或 `paste`；回复为 `ok`（`paste` 时其后是剪贴板内容）或错误，辅助程序会输出错误并以失败状态退出。本机的剪贴板在 macOS 上是 `pbcopy` 和 `pbpaste`，在 Linux 上，Wayland 会话使用 wl-clipboard，X11 会话使用 xclip 或 xsel。
 
-打开链接由 [viahost](https://github.com/oshinop/viahost) 完成，claudette 把它当作库使用：辅助程序在转发的 socket 上运行它的远程一端，claudette 提供它的本地一端，配置文件放在 `~/.config/claudette/browser`。窗口经由通往远程机器的 `ssh -D` 联网，因此远程机器的 sshd 必须允许 TCP 转发。设为 `managed` 时，窗口是 viahost 的托管浏览器，即 viahost 固定版本的 Camoufox，`claudette +setup` 让 viahost 下载它，只取这台机器用得到的文件，并用 viahost 携带的摘要校验；它为每台远程机器呈现一台虚构的电脑（生成方式见 viahost 的设计文档）。claudette 改用更新的固定版本时，安装脚本和 `+update` 运行的 `+setup --unanswered` 会在终端中下载它。设为 `installed` 时，窗口是已安装的浏览器：默认浏览器的一个新配置文件，启动时只带代理和 WebRTC 设置。打开链接时从不询问。
+打开链接由 [viahost](https://github.com/oshinop/viahost) 完成，claudette 把它当作库使用：辅助程序在转发的 socket 上运行它的远程一端，claudette 提供它的本地一端，浏览器配置文件（profile）放在 `~/.config/claudette/browser`。窗口经由通往远程机器的 `ssh -D` 联网，因此远程机器的 sshd 必须允许 TCP 转发。设为 `managed` 时，窗口是 viahost 的托管浏览器，即 viahost 固定版本的 Camoufox，`claudette +setup` 让 viahost 下载它，只取这台机器用得到的文件，并用 viahost 携带的摘要校验；它为每台远程机器呈现一台虚构的电脑（生成方式见 viahost 的设计文档）。claudette 改用更新的固定版本时，`+setup --unanswered` 会在终端中下载它。设为 `installed` 时，窗口是已安装的浏览器：默认浏览器，每台远程机器各用一个单独的配置文件，启动时只带代理和 WebRTC 设置。
 
 `+setup` 把既不在 `config.toml` 中、也没有 `CLAUDETTE_*` 变量的键视为尚未回答；每个回答（包括 `none`）都会写入文件，因此回答过的问题不会再被 `--unanswered` 询问。安装脚本和 `+update` 会运行新构建产物的 `+setup --unanswered`：在终端中只询问这些问题，否则输出尚未回答的设置。`+setup` 用 `toml_edit` 编辑文件，只修改回答有变化的值，并保留它们的注释。
 
@@ -176,24 +176,24 @@ Agent SDK 使用 stream-json 控制协议，通过 stdin 和 stdout 与 `claude`
 
 ```mermaid
 sequenceDiagram
-  participant Host as 宿主 + Agent SDK（本地机器）
-  participant Claudette as claudette（本地机器）
+  participant Host as 宿主 + Agent SDK（本机）
+  participant Claudette as claudette（本机）
   participant Claude as claude（远程，通过 ssh）
   Host->>Claudette: claude --input-format stream-json …
   Claudette->>Claude: 相同参数 − 内置 Read/Write/Edit/Glob/Grep/Bash
   Host->>Claudette: initialize
   Claudette->>Claude: initialize + sdk 服务器 "cc"（含握手）、toolAliases、本地环境
   Claude->>Claudette: control_request mcp_message {server "cc", tools/call Edit}
-  Note over Claudette: 在本地机器上执行 Edit，自行回答 claude
+  Note over Claudette: 在本机执行 Edit，自行回答 claude
   Claude->>Claudette: can_use_tool mcp__cc__Bash
   Claudette->>Host: can_use_tool Bash（内置名称、命令前缀建议）
   Claude->>Claudette: assistant / tool 事件
   Claudette->>Host: 使用内置 tool 名和本地机器路径的事件
 ```
 
-远程 claude 运行时关闭其内置文件和 shell tool。claudette 提供名称和输入相同的本地版本，作为名为 `cc` 的 MCP server，由自身通过控制通道提供服务。服务器握手随 `initialize` 一起发出，为 claude 节省两次往返。
+远程 claude 运行时关闭其内置文件和 shell tool。claudette 提供名称和输入相同的本地版本，作为名为 `cc` 的 MCP server，由自身通过控制通道提供服务。服务器握手随 `initialize` 一起发出，claude 无需等待握手。
 
-宿主绝不会看到 `mcp__cc__` 名称或远程目录。tool call 显示为 `Read`、`Edit` 和 `Bash`，使用本地机器路径；权限请求也以相同名称传给宿主。在 acceptEdits 模式下，工作目录内的编辑会按 Claude Code 批准自身 tool 的方式获批。已批准的命令前缀，例如 `npm test:*`，会覆盖后续命令，但绝不覆盖使用 `;`、`&&`、`|` 或 `$(…)` 的复合命令；保存到项目设置后，它在之后的会话中也有效。
+宿主绝不会看到 `mcp__cc__` 名称或远程目录。tool call 显示为 `Read`、`Edit` 和 `Bash`，使用本机路径；权限请求也以相同名称传给宿主。在 acceptEdits 模式下，工作目录内的编辑会按 Claude Code 批准自身 tool 的方式获批。已批准的命令前缀，例如 `npm test:*`，会覆盖后续命令，但绝不覆盖使用 `;`、`&&`、`|` 或 `$(…)` 的复合命令；保存到项目设置后，它在之后的会话中也有效。
 
 会话记录通过挂载的会话目录传输（参见[会话](#sessions)）。
 
@@ -213,7 +213,7 @@ flowchart LR
     S3 --> FS
   end
   subgraph mini[远程机器]
-    H[辅助程序：holder] -->|终端或管道| C[claude，交互模式或 -p]
+    H[辅助程序：守护进程] -->|终端或管道| C[claude，交互模式或 -p]
     C -->|stdio MCP| N1[辅助程序：mcp]
     C -->|hook| N2[辅助程序：hook、notify]
     C -->|读取、会话记录| M[sshfs] --> N3[辅助程序：近端]
@@ -224,11 +224,11 @@ flowchart LR
   CT <-->|ssh stdio：分帧通道| H
 ```
 
-claude 将 tool 列为 `mcp__cc__Read`、`mcp__cc__Edit` 等。这些 tool 的 stdio MCP server 就是辅助程序（`__helper mcp`）；它根据随本次运行发送的 tool 列表回答握手（`initialize`、`tools/list`、`server/discover` 探测），并将 tool call 等其余所有内容转发到本机 socket：claude 能提前三次往返带着 tool 启动。在本机，这些 socket 位于本次运行的目录中（权限为 0700，见下文）。在远程机器上，守护进程以 0600 权限创建对应端点，并在运行结束时移除。
+claude 将 tool 列为 `mcp__cc__Read`、`mcp__cc__Edit` 等。这些 tool 的 stdio MCP server 就是辅助程序（`__helper mcp`）；它根据随本次运行发送的 tool 列表回答握手（`initialize`、`tools/list`、`server/discover` 探测），并将 tool call 等其余所有内容转发到本机 socket，因此握手不经过连接。在本机，这些 socket 位于本次运行的目录中（权限为 0700，见下文）。在远程机器上，守护进程以 0600 权限创建对应端点，并在运行结束时移除。
 
 Claude Code 只对自身 tool 应用 acceptEdits 和 Bash 命令规则。为了覆盖本地 tool，claudette 会向本次运行的设置添加一个 `PreToolUse` hook。claude 会将当前模式告知 hook，因此 acceptEdits 下工作目录内的编辑直接放行，命令行或项目设置中的 `Bash(…)` 允许和拒绝规则也会作用于本地 Bash。其他情况使用 claude 通常的询问提示，或采用其模式对应的回答（`dontAsk` 会拒绝）。Bash 调用的判断在远程机器上完成（`__helper hook`）：判断只依赖会话的 Bash 规则，而这些规则在没有宿主的会话中始终不变，因此本机只会收到结果通知，每次本地 Bash 调用只需一次往返，即调用本身。编辑和读取在本机判断，因为路径规则需要解析你的文件。`UserPromptSubmit`、`Stop` 和权限提示的 `Notification` hook 会告知 claudette 会话是在工作、空闲还是等待输入；claude 不会等待它们（`__helper notify`）。每个通知都带有远程机器的发送时间；由于两个通知可能乱序到达，本机不会让较旧的通知改变状态。
 
-本地机器的环境、git 状态和 `CLAUDE.md` 文件放入 `--append-system-prompt`。与中继模式一样，会话保存在挂载的会话目录中，因此 `claudette --continue` 和 `--resume <id>` 也能接续 T3 Code 或 Paseo 启动的会话。
+本机的环境、git 状态和 `CLAUDE.md` 文件放入 `--append-system-prompt`。与中继模式一样，会话保存在挂载的会话目录中，因此 `claudette --continue` 和 `--resume <id>` 也能接续 T3 Code 或 Paseo 启动的会话。
 
 <a id="sessions-reaching-each-other"></a>
 ## 会话互通
@@ -244,7 +244,7 @@ flowchart LR
   subgraph mini[远程机器]
     CB[claude B 的收件箱，位于其运行专用目录]
   end
-  B -->|ssh, nc -U| CB
+  B -->|其守护进程，再经 claudette-inbox| CB
 ```
 
 - **没有注册表。** 每次运行都会在此用户的运行时目录中创建 `claudette-<pid>-XXXXXX` 目录：macOS 上使用用户专属临时目录，其他平台使用 `XDG_RUNTIME_DIR` 或私有的 `/tmp/claudette-<uid>`；无论进程如何启动，同一用户的所有进程使用的都是同一个位置。该目录存放本次运行的 socket、`agent.sock` 和本地 Bash tool 的临时文件，并在运行结束时移除。ListAgents 会询问每个有响应的 `agent.sock`，因此列表始终是最新的；进程已不存在的目录会被移除。只有此用户能连接（0700，并检查所有权）。
@@ -252,6 +252,6 @@ flowchart LR
 - **投递。** 消息发给目标会话自己的 claudette，再由它交给远程机器上的守护进程。claude 将辅助程序作为不提供 tool 的 MCP server（`claudette-inbox`）启动，因此它属于 claude 自己的进程；守护进程将消息传给它，再由它投递到 claude 的收件箱，位于本次运行的专用目录中（`CLAUDE_CODE_TMPDIR` 设为 `/tmp/claudette-<run>.inbox`，运行结束时移除）。claude 将自身进程投递的内容视为来自自身，因此即使会话跳过权限提示，消息也能送达。claude 仍会将它视为来自另一个会话，而不是你输入的内容：它不能批准任何操作，接收会话的权限仍然适用。消息会注明发送者及回复方式。
 - **`notify_when_idle`。** 目标会话在下次完成一轮或结束时发送一次通知；如果已经空闲，则立即发送。
 - **agent 团队保持关闭**：无论 tool 列表如何配置，其队友都会获得 Claude Code 的 SendMessage。claudette 会在远程环境和 `--settings` 中设置 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0`，它们的优先级高于你的设置。按名称继续已完成的 subagent 也不可用，因为该功能同样使用 Claude Code 的 SendMessage。
-- **拒绝后台会话**：`claude agents`、`attach`、`respawn`、`stop`、`kill`、`rm`、`logs` 和 `--bg` 会将会话放进远程机器上的 Claude Code 后台服务运行，该服务承载远程用户的所有后台会话：从 claudette 会话交给它的会话会脱离沙箱（已在 Linux 上使用 Claude Code 的服务测试，也在 macOS 上使用 `sandbox-exec` 和替代服务测试），而且会比本次运行的 socket 存活得更久。会话内的 `/bg`、空提示词时的 `←` 和“移至后台并退出”也会产生相同效果，因此 claudette 会在其中关闭 agent 视图（在 `--settings` 中设置 `disableAgentView`，在环境中设置 `CLAUDE_CODE_DISABLE_AGENT_VIEW`）。
+- **拒绝后台会话**：`claude agents`、`attach`、`respawn`、`stop`、`kill`、`rm`、`logs` 和 `--bg` 会将会话放进远程机器上的 Claude Code 后台服务运行，该服务承载远程用户的所有后台会话：从 claudette 会话交给它的会话会脱离沙箱，而且会比本次运行的 socket 存活得更久。会话内的 `/bg`、空提示词时的 `←` 和“移至后台并退出”也会产生相同效果，因此 claudette 会在其中关闭 agent 视图（在 `--settings` 中设置 `disableAgentView`，在环境中设置 `CLAUDE_CODE_DISABLE_AGENT_VIEW`）。
 
 远程机器本身的会话仍可向 claudette 会话发送消息：远程机器的注册表会列出它；不带发送者凭据的消息也会投递，除非接收会话跳过权限提示（此时消息会保留至获批；在无法显示批准界面的宿主或 `-p` 会话中，五分钟后丢弃）。

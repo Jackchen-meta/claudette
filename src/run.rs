@@ -40,7 +40,12 @@ fn opener(config: &Config) -> Option<Arc<viahost::Opener>> {
 
 pub fn browser_store() -> viahost::Store {
     let prefix = crate::config::prefix().unwrap_or_else(|_| "+".into());
-    viahost::Store { app: "claudette".into(), dir: crate::config::claudette_dir().join("browser"), change_command: format!("claudette {prefix}setup") }
+    viahost::Store {
+        app: "claudette".into(),
+        dir: crate::config::claudette_dir().join("browser"),
+        setup_command: format!("claudette {prefix}setup"),
+        managed_hint: format!("`claudette {prefix}setup` can switch to the managed browser"),
+    }
 }
 
 async fn run_remote(config: &Config, mut forwards: Forwards, command: String) -> anyhow::Result<i32> {

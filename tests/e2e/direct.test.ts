@@ -551,7 +551,7 @@ describe("links the remote claude opens", () => {
     }
   });
 
-  test("set to the installed browser, a link opens in a new profile of the local machine's default Chromium, through the remote machine, so the remote machine's localhost is reachable; the proxy stops when the session ends", async () => {
+  test("set to the installed browser, a link opens in a profile of its own in the local machine's default Chromium, through the remote machine, so the remote machine's localhost is reachable; the proxy stops when the session ends", async () => {
     const server = installRemoteServer();
     onRemote(`nohup node -e 'require("http").createServer((q, r) => r.end("served-by:" + require("os").hostname() + q.url)).listen(8766, "127.0.0.1")' >/dev/null 2>&1 &`);
     const bin = mkdtempSync(join(tmpdir(), "bin-"));

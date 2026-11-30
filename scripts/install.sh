@@ -15,7 +15,7 @@
 # claudette's settings given as variables (CLAUDETTE_HOST, CLAUDETTE_DETACH_TIMEOUT, …; see
 # docs/configuration.md) are written to ~/.config/claudette/config.toml, unless that file exists.
 # Set them on `sh`, which runs this script, not on `curl`. In a terminal, claudette then asks the
-# setup questions that are still unanswered, such as whether to open the remote machine's links here.
+# setup questions that are still unanswered, such as where the remote machine's links open.
 set -eu
 
 REPO=oshinop/claudette
@@ -35,7 +35,7 @@ toml_string() {
   printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 settings=""
-for key in host ssh remote_claude remote_nc forward_env detach_timeout log prefix; do
+for key in host ssh remote_claude remote_nc forward_env detach_timeout log prefix browser; do
   var="CLAUDETTE_$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')"
   eval "value=\${$var:-}"
   [ -n "$value" ] && settings="$settings$key = $(toml_string "$value")
@@ -89,7 +89,10 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "${tmp:?}"' EXIT
 
-echo "Downloading claudette ($version) from $base"
+case $version in
+  latest) echo "Downloading claudette from $base" ;;
+  *) echo "Downloading claudette $version from $base" ;;
+esac
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "cannot download $base/SHA256SUMS"
 for p in $PLATFORMS; do
   f="claudette-$p"
@@ -108,19 +111,21 @@ ln -sf "$lib_dir/claudette-$os-$arch" "$bin_dir/claudette"
 
 if [ -n "$settings" ]; then
   if [ -e "$config" ]; then
-    echo "$config already exists and is left as it is; the settings given were:"
+    echo "$config already exists, so these settings were not written to it:"
     printf '%s' "$settings" | sed 's/^/  /'
   else
     mkdir -p "${config%/*}"
     printf '%s' "$settings" >"$config"
-    echo "Wrote $config"
+    echo "Saved to $config."
   fi
 fi
 
 prefix=${CLAUDETTE_PREFIX:-+}
 installed=$(CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}version") || fail "the installed claudette does not run here"
-echo "Installed claudette $installed: $bin_dir/claudette -> $lib_dir/claudette-$os-$arch"
+echo "Installed claudette $installed in $bin_dir."
+setup=""
 if CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}help" | grep -qF "${prefix}setup"; then
+  setup=yes
   CLAUDETTE_PREFIX=$prefix "$bin_dir/claudette" "${prefix}setup" --unanswered || true
 fi
 case ":$PATH:" in
@@ -128,7 +133,9 @@ case ":$PATH:" in
   *) echo "$bin_dir is not on PATH; add it to your shell's profile." ;;
 esac
 if [ -e "$config" ] && grep -q '^host *=' "$config"; then
-  echo "Next: run \`claudette +doctor\` to check ssh and the remote machine."
+  echo "Next: run \`claudette ${prefix}doctor\` to check ssh and the remote machine."
+elif [ -n "$setup" ]; then
+  echo "Next: run \`claudette ${prefix}setup\` to choose the remote machine."
 else
-  echo "Next: put host = \"<the remote machine's ssh name>\" in $config and run \`claudette +doctor\`."
+  echo "Next: put host = \"<the remote machine's address>\" in $config and run \`claudette ${prefix}doctor\`."
 fi

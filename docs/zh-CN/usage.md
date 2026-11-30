@@ -15,16 +15,18 @@ claude --continue                       # 项目的上一次会话
 claude --resume <session-id>            # 项目的任意会话
 ```
 
+如果远程机器上的 Claude Code 尚未登录，你第一次在终端中运行 `claude` 时会显示它的登录流程，远程机器会为之后的所有会话保留这次登录。
+
 会话保存在本地机器的 `~/.claude/projects` 中，与本地 claude 的存储方式相同。因此，`--continue` 和 `--resume` 能找到项目的所有会话：从终端启动的会话、T3 Code 或 Paseo 启动的会话，以及切换前由本地 claude 写入的会话。
 
-Claude Code 自带的命令，例如 `claude auth` 或 `claude doctor`，会原样在远程机器上运行。claudette 自带的命令以 `+` 开头：`claude +doctor` 检查 ssh 和远程机器，`claude +update` 安装最新发行版，`claude +help` 列出命令和设置。在终端中，这些命令还会提示是否有新发行版。如果 `+` 妨碍了你的使用，可以在[设置](configuration.md#configure)中选择其他 `prefix`。
+Claude Code 自带的命令，例如 `claude auth` 或 `claude doctor`，会原样在远程机器上运行。claudette 自带的命令以 `+` 开头：`claude +doctor` 检查 ssh 和远程机器，`claude +update` 安装最新发行版，`claude +help` 列出 claudette 自身的命令。在终端中，除 `+update` 外的 claudette 自身命令还会提示是否有新发行版。如果 `+` 妨碍了你的使用，可以在[设置](configuration.md#configure)中选择其他 `prefix`。
 
-要从 T3 Code、Paseo、magpie 或 Agent SDK 程序运行 claudette，请参阅[宿主](hosts.md)。
+要从 T3 Code、Paseo、magpie 或 Agent SDK 程序运行 claudette，请参阅[宿主（host）](hosts.md)。
 
 <a id="mcp-servers"></a>
-## MCP server
+## MCP 服务器
 
-使用 `claude mcp` 在本地机器上配置 MCP server，写入的文件与本地 claude 相同：用户作用域和本地作用域使用 `~/.claude.json`，项目作用域使用项目中的 `.mcp.json`。这些服务器在本地机器上运行，因此本地机器 `localhost` 上的服务器也能使用。
+使用 `claude mcp` 在本地机器上配置 MCP 服务器，写入的文件与本地 claude 相同：用户作用域和本地作用域使用 `~/.claude.json`，项目作用域使用项目中的 `.mcp.json`。这些服务器在本地机器上运行，因此本地机器 `localhost` 上的服务器也能使用。
 
 ```sh
 claude mcp add --scope user fs -- npx @modelcontextprotocol/server-filesystem .
@@ -48,29 +50,29 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 <a id="plugins"></a>
 ## 插件
 
-`claude plugin install`、`claude plugin marketplace add` 和其他插件命令操作的是本地机器上的插件，与本地 claude 相同。会话会加载已安装且已启用的插件，插件的 hook 和 MCP server 在本地机器上运行。
+`claude plugin install`、`claude plugin marketplace add` 和其他插件命令操作的是本地机器上的插件，与本地 claude 相同。会话会加载已安装且已启用的插件，插件的 hook 和 MCP 服务器在本地机器上运行。
 
 <a id="links-and-the-clipboard"></a>
 ## 链接和剪贴板
 
-远程机器上的程序打开链接时（例如 Claude Code 登录用 `--remote` 添加的服务器），claudette 可以在本机打开它。`claudette +setup` 会问你在哪里打开（即 [`browser`](configuration.md#configure) 设置）：
+远程机器上的程序打开链接时（例如 Claude Code 登录用 `--remote` 添加的服务器），claudette 可以在本地机器上打开它。`claude +setup` 会问你在哪里打开（即 [`browser`](configuration.md#configure) 设置）：
 
 - 在 claudette 的托管浏览器中打开，这是推荐的选择：一个基于 Firefox 的单独浏览器，经由远程机器联网。它为每台远程机器向网站呈现一台虚构的普通电脑，网站看到的是远程机器的地址和那里的一个普通人，很难把这次访问和你联系起来。
-- 在已安装的浏览器中打开：使用默认浏览器的一个新配置文件，与你平时用的分开，同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，仍可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
-- 不在本机打开：远程机器上的程序照常显示它们的链接。
+- 在已安装的浏览器中打开：你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
+- 不在本地机器上打开：远程机器上的程序照常显示它们的链接。
 
-无论哪种方式，远程机器自己 `localhost` 上的页面（例如登录完成后返回的页面）都能在本机打开。链接只会通过 `https` 打开，`http` 只限远程机器的 `localhost`。
+在这两种浏览器中，远程机器自己 `localhost` 上的页面（例如登录完成后返回的页面）也能打开。链接只会通过 `https` 打开，`http` 只限远程机器的 `localhost`。
 
-托管浏览器是 [Camoufox](https://github.com/daijro/camoufox)。`+setup` 从它在 GitHub 上的发行版只下载这台电脑用得到的部分（macOS 上约 160 MB，Linux 上约 540 MB，按 Ctrl-C 可停止下载），放在 `~/.config/claudette/browser` 中，与你已有的 Firefox 分开。新版 claudette 可能需要更新的版本；`+doctor` 会提示，`+setup` 或 `+update` 会下载。每台远程机器使用单独的配置文件，不带你平时浏览器的 Cookie 或扩展，并有自己的一台虚构电脑：屏幕、处理器、字体、语音、麦克风和摄像头取自真实数据，语言取自远程机器连接出口所在地使用的语言，时区也取自该地。它声明的操作系统与这台电脑相同（Mac 上为 macOS，Linux 上为 Linux），因为页面仍由这台电脑绘制；此后该远程机器始终使用同一台虚构电脑。只要还有在该远程机器上打开过链接的会话在运行，两种窗口都保持连接。如果无法保证窗口经由远程机器联网，它就拿不到链接，打开链接的程序会收到说明原因的错误。
+托管浏览器是 [Camoufox](https://github.com/daijro/camoufox)。`+setup` 会下载它（macOS 上约 160 MB，Linux 上约 540 MB），放在 `~/.config/claudette/browser` 中。新版 claudette 可能需要更新的版本；`+doctor` 会提示，`+setup` 或 `+update` 会下载。每台远程机器使用单独的浏览器配置文件，不带你平时浏览器的 Cookie 或扩展，并始终使用同一台虚构电脑。网站看到的语言和时区与远程机器连接出口所在地一致，操作系统则是本地机器的操作系统。
 
-两种方式都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
+只要还有在该远程机器上打开过链接的会话在运行，两种浏览器的窗口都与远程机器保持连接。如果无法保证窗口经由远程机器联网，它就拿不到链接，打开链接的程序会收到说明原因的错误。两种浏览器都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
 
-远程机器上的程序看不到 ssh 会话，那里的 `pbcopy` 和 `pbpaste` 使用本地机器的剪贴板（在 Linux 上通过 wl-clipboard、xclip 或 xsel）。
+远程机器上的 `pbcopy` 和 `pbpaste` 使用本地机器的剪贴板（在 Linux 上通过 wl-clipboard、xclip 或 xsel）。
 
 <a id="sessions-talking-to-each-other"></a>
 ## 会话间通信
 
-同一台本地机器上的会话，无论在终端还是宿主（host）中运行，都能通过 ListAgents 找到彼此，并通过 SendMessage 相互发送消息。其他本地机器上的会话即便使用同一台远程机器，也看不到这些会话。
+同一台本地机器上的会话，无论在终端还是宿主中运行，都能通过 ListAgents 找到彼此，并通过 SendMessage 相互发送消息。其他本地机器上的会话即便使用同一台远程机器，也看不到这些会话。
 
 <a id="things-to-watch-out-for"></a>
 ## 注意事项
@@ -78,7 +80,7 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 <a id="prefer-a-host-to-claude-codes-interface"></a>
 ### 优先使用宿主，而非 Claude Code 自带界面
 
-Claude Code 的界面在远程机器上绘制，并通过 ssh 显示。每次按键和重绘都要经过网络，每次启动比本地运行多花约一秒（[延迟](latency.md)），而且有些功能不可用：tool 显示为 `mcp__cc__*`，`/rewind` 无法撤销它们的编辑，后台会话也被禁用。T3 Code 和 Paseo 在本地机器上绘制界面，没有这些问题。Claude Code 自带界面适合用来快速检查。
+Claude Code 的界面在远程机器上绘制，并通过 ssh 显示。每次按键和重绘都要经过网络，每次启动比本地运行多几次网络往返（[延迟](latency.md)），而且有些功能不可用：工具显示为 `mcp__cc__*`，`/rewind` 无法撤销它们的编辑。T3 Code 和 Paseo 在本地机器上绘制界面，没有这些问题。Claude Code 自带界面适合用来快速检查。
 
 首次打开项目时，Claude Code 会在远程机器上询问是否信任那里的项目文件夹。该文件夹就是从远程机器看到的你的项目。
 
@@ -90,7 +92,7 @@ Claude Code 的界面在远程机器上绘制，并通过 ssh 显示。每次按
 <a id="your-environment-goes-with-you"></a>
 ### 环境变量会随你一同传递
 
-在本地机器上设置的 Claude Code 自身的变量会传给远程 claude，包括凭据和提供商设置（[配置](configuration.md#configure)）。如果 shell 导出了 `ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN`，远程会话就会使用该凭据，而非远程机器的登录，并采用该凭据对应的计费方式。设置 `forward_claude_env = false`，即可不受 shell 环境影响，始终使用远程机器的登录。这些值通过私密方式传输，绝不会出现在远程机器的进程列表中。
+在本地机器上设置的 Claude Code 自身的变量会传给远程 claude，包括凭据和提供商设置（[配置](configuration.md#configure)）。如果 shell 导出了 `ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN`，远程会话就会使用该凭据，而非远程机器的登录，并采用该凭据对应的计费方式。设置 `forward_claude_env = false`，即可不受 shell 环境影响，始终使用远程机器的登录。这些值不会出现在远程机器的进程列表中。
 
 <a id="the-log-holds-everything"></a>
 ### 日志包含所有内容
@@ -100,6 +102,6 @@ Claude Code 的界面在远程机器上绘制，并通过 ssh 显示。每次按
 <a id="new-files-show-up-late-in-claude-codes-own-reads"></a>
 ### Claude Code 自行读取时，新文件会延迟出现
 
-在本地机器上创建、重命名或删除文件后，最多需要 10 秒才能反映在 Claude Code 自行读取的内容中，例如设置、skill 和 `@` 提及。tool 始终能看到当前文件。
+在本地机器上创建、重命名或删除文件后，最多需要 10 秒才能反映在 Claude Code 自行读取的内容中，例如设置、skill 和 `@` 提及。工具始终能看到当前文件。
 
 与本地 Claude Code 的完整差异列表见[限制](limitations.md)。

@@ -14,15 +14,19 @@ claude --continue                       # the project's last session
 claude --resume <session-id>            # any session of the project
 ```
 
+If Claude Code isn't signed in on the remote machine, the first `claude` you run in a terminal shows
+its sign-in, and the remote machine keeps that login for every session after it.
+
 Sessions are stored on the local machine, in `~/.claude/projects`, as a local claude stores them. So
 `--continue` and `--resume` find every session of the project: the ones started from a terminal, the
 ones T3 Code or Paseo started, and the ones a local claude wrote before you switched.
 
 Claude Code's own commands, such as `claude auth` or `claude doctor`, run on the remote machine as
 they are. claudette's own commands start with `+`: `claude +doctor` checks ssh and the remote
-machine, `claude +update` installs the latest release, and `claude +help` lists the commands and
-settings. On a terminal, these say when a newer release is out. If `+` gets in your way, choose
-another `prefix` in the [settings](configuration.md#configure).
+machine, `claude +update` installs the latest release, and `claude +help` lists claudette's own
+commands. In a terminal, claudette's own commands other than `+update` also say when a newer
+release is out. If `+` gets in your way, choose another `prefix` in the
+[settings](configuration.md#configure).
 
 To run claudette from T3 Code, Paseo, magpie or an Agent SDK program, see [hosts](hosts.md).
 
@@ -48,9 +52,9 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 
 `claude mcp list` and `claude mcp get` check each server as Claude Code does, a remote server from
 the remote machine. `claude mcp add-json`, `claude mcp add-from-claude-desktop` (the local machine's
-Claude Desktop) and `claude mcp reset-project-choices` work too. `${VAR}`
-in a server's settings is filled in from the local machine's environment, for remote servers as
-well. A server's `headersHelper` runs on the local machine.
+Claude Desktop) and `claude mcp reset-project-choices` work too. `${VAR}` in a server's settings is
+filled in from the local machine's environment, for remote servers as well. A server's
+`headersHelper` runs on the local machine.
 
 A project's `.mcp.json` servers start once you approve them. claudette shows no approval prompt:
 `claude mcp add --scope project` approves the server it adds, and you approve others with
@@ -71,89 +75,86 @@ plugins' hooks and MCP servers run on the local machine.
 ## Links and the clipboard
 
 When a program on the remote machine opens a link, such as Claude Code signing in to a server you
-added with `--remote`, claudette can open it on this computer. `claudette +setup` asks where (the
+added with `--remote`, claudette can open it on the local machine. `claude +setup` asks where (the
 [`browser`](configuration.md#configure) setting):
 
 - In claudette's managed browser, the recommended choice: a separate browser built on Firefox
   that goes online through the remote machine. For each remote machine it shows websites a made-up
   everyday computer of its own, so they see the remote machine's address and an ordinary person
   there, and can't easily connect the visit to you.
-- In the installed browser: your default browser, in a new profile apart from your everyday one,
+- In the installed browser: your default browser, in a profile of its own for each remote machine,
   that also goes online through the remote machine, WebRTC included. Websites see the remote
-  machine's address, but the browser is your own, so they may still recognize it. It works with
-  browsers built on Chromium (Chrome, Brave, Edge and others) or Firefox; with Safari or another
-  browser nothing opens.
-- Not here: programs on the remote machine show their links as usual.
+  machine's address, but the browser is your own, so they may recognize you. It works with browsers
+  built on Chromium (Chrome, Brave, Edge and others) or Firefox; with Safari or another browser
+  nothing opens.
+- Not on the local machine: programs on the remote machine show their links as usual.
 
-Either way, a page on the remote machine's own `localhost`, like the one a sign-in returns to,
-works here. Links open only over `https`, and `http` only to the remote machine's `localhost`.
+In either browser, a page on the remote machine's own `localhost`, like the one a sign-in returns
+to, opens too. Links open only over `https`, and `http` only to the remote machine's `localhost`.
 
-The managed browser is [Camoufox](https://github.com/daijro/camoufox). `+setup` downloads it from
-its releases on GitHub, only the parts this computer uses (about 160 MB on macOS, 540 MB on Linux; Ctrl-C stops the download) and keeps it in
-`~/.config/claudette/browser`, apart from any Firefox you already have. A new claudette version may
-need a newer one; `+doctor` says so, and `+setup` or `+update` downloads it. Each remote machine
-gets its own profile with no cookies or extensions from your usual browser, and its own made-up
-computer: screen, processor, fonts, voices, microphone and camera drawn from real-world data, a
-language spoken where the remote machine's connection comes out, and that place's time zone. It
-claims this computer's operating system (macOS on a Mac, Linux on Linux), since this computer
-still draws the pages, and keeps the same made-up computer for that remote machine from then on.
-Both windows stay connected to the remote machine while any session that opened a link there is
-running. If a window can't be held to that connection, it never gets the link, and the program that
-opened the link gets an error saying why.
+The managed browser is [Camoufox](https://github.com/daijro/camoufox). `+setup` downloads it (about
+160 MB on macOS, 540 MB on Linux) and keeps it in `~/.config/claudette/browser`. A new claudette
+version may need a newer one; `+doctor` says so, and `+setup` or `+update` downloads it. Each remote
+machine gets its own profile, with no cookies or extensions from your usual browser, and keeps the
+same made-up computer. Websites see a language and time zone that match where the remote machine's
+connection comes out, and the local machine's operating system.
 
-Both need the remote machine's sshd to allow TCP forwarding, which it does by default.
-[viahost](https://github.com/oshinop/viahost) describes how they work.
+A window of either browser stays connected to the remote machine while any session that opened a
+link there is running. If a window can't be held to that connection, it never gets the link, and
+the program that opened the link gets an error saying why. Both browsers need the remote machine's
+sshd to allow TCP forwarding, which it does by default. [viahost](https://github.com/oshinop/viahost)
+describes how they work.
 
-Programs on the remote machine see no ssh session, and `pbcopy` and `pbpaste` there use the local
-machine's clipboard (on Linux, through wl-clipboard, xclip or xsel).
+`pbcopy` and `pbpaste` on the remote machine use the local machine's clipboard (on Linux, through
+wl-clipboard, xclip or xsel).
 
 ## Sessions talking to each other
 
-Sessions on the same local machine, whether in terminals or in hosts, can find each other with ListAgents
-and message each other with SendMessage. Sessions on other local machines that use the same remote machine
-don't see them.
+Sessions on the same local machine, whether in terminals or in hosts, can find each other with
+ListAgents and message each other with SendMessage. Sessions on other local machines that use the
+same remote machine don't see them.
 
 ## Things to watch out for
 
 ### Prefer a host to Claude Code's interface
 
 Claude Code's interface is drawn on the remote machine and shown through ssh. Every keystroke and
-redraw crosses the network, each start takes about a second longer than a local one
-([latency](latency.md)), and a few of its features are missing: the tools show up as `mcp__cc__*`,
-`/rewind` can't undo their edits, and background sessions are off. T3 Code and Paseo draw their
-interface on the local machine and have none of these problems. Use the interface for quick checks.
+redraw crosses the network, each start takes a few round trips longer than a local one
+([latency](latency.md)), and a few of its features are missing: the tools show up as `mcp__cc__*`
+and `/rewind` can't undo their edits. T3 Code and Paseo draw their interface on the local machine
+and have none of these problems. Use the interface for quick checks.
 
 The first time you open a project, Claude Code asks on the remote machine whether to trust the
 project's folder there. That folder is your project, seen from the remote machine.
 
 ### Keep claudette running
 
-A session belongs to the claudette process that started it. If the local machine sleeps or loses the
-network, the session waits and picks up when it's back. If the claudette process itself ends, for
-example because you closed the terminal, the session can't be picked up again, and the remote
-claude stops after `detach_timeout` (12 hours by default). Background sessions (`--bg`,
-`/bg`, `claude agents`) aren't available; run a long terminal session in tmux or screen on the local machine
-instead.
+A session belongs to the claudette process that started it. If the local machine sleeps or loses
+the network, the session waits and picks up when it's back. If the claudette process itself ends,
+for example because you closed the terminal, the session can't be picked up again, and the remote
+claude stops after `detach_timeout` (12 hours by default). Background sessions (`--bg`, `/bg`,
+`claude agents`) aren't available; run a long terminal session in tmux or screen on the local
+machine instead.
 
 ### Your environment goes with you
 
-Claude Code's own variables set on the local machine reach the remote claude, credentials and provider
-settings included ([configuration](configuration.md#configure)). If your shell exports
+Claude Code's own variables set on the local machine reach the remote claude, credentials and
+provider settings included ([configuration](configuration.md#configure)). If your shell exports
 `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, remote sessions use that credential instead of the
 remote machine's login, with the billing that goes with it. Set `forward_claude_env = false` to
-keep the remote machine's login whatever your shell has. The values travel privately and never show
-up in the remote machine's process list.
+keep the remote machine's login whatever your shell has. The values never show up in the remote
+machine's process list.
 
 ### The log holds everything
 
-The `log` setting writes every message between claudette and claude to a file on the local machine: your
-prompts, file contents, and the values of forwarded variables. Turn it on to debug, and delete the
-file afterwards.
+The `log` setting writes every message between claudette and claude to a file on the local machine:
+your prompts, file contents, and the values of forwarded variables. Turn it on to debug, and delete
+the file afterwards.
 
 ### New files show up late in Claude Code's own reads
 
-When you create, rename or delete a file on the local machine, it can take up to 10 seconds to appear in
-what Claude Code reads by itself, such as settings, skills and `@` mentions. The tools always see
-the current files.
+When you create, rename or delete a file on the local machine, it can take up to 10 seconds to
+appear in what Claude Code reads by itself, such as settings, skills and `@` mentions. The tools
+always see the current files.
 
 The full list of differences from a local Claude Code is in [limitations](limitations.md).

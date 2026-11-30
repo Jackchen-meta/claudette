@@ -2,8 +2,8 @@
 
 English · [简体中文](zh-CN/hosts.md)
 
-claudette answers to `claude`'s arguments, so anything that launches `claude` can launch it instead.
-A host finds it one of two ways:
+A host is a program that launches `claude` for you, such as T3 Code or an editor. claudette takes
+`claude`'s arguments, so a host can launch it in `claude`'s place. A host finds it one of two ways:
 
 - Through the `claude` link from [installation](configuration.md#install), when the host looks
   `claude` up on `PATH` and the link's folder is on the host's `PATH`. A desktop app started from
@@ -12,19 +12,20 @@ A host finds it one of two ways:
 - Through the host's own binary setting, set to claudette's absolute path. That works whatever the
   host's `PATH` holds.
 
-The host must run on the local machine, with your ssh agent, and with `host` in claudette's
-[settings](configuration.md#configure) or `CLAUDETTE_HOST` in its environment. A host's phone app
-connects to that local machine process, so the local machine has to stay awake while you use it.
+The host must run on the local machine, with your ssh agent, and with the remote machine set, as
+`host` in claudette's [settings](configuration.md#configure) or `CLAUDETTE_HOST` in the host's
+environment. A host's phone app connects to that local machine process, so the local machine has to
+stay awake while you use it.
 
 ## T3 Code
 
 [T3 Code](https://github.com/pingdotgg/t3code) drives Claude through its built-in Claude provider,
 and with claudette behind it T3 works as usual: approvals, diffs, checkpoints, worktrees and thread
-history all refer to files on your local machine, while Claude runs on the mini.
+history all refer to files on your local machine, while Claude runs on the remote machine.
 
 The provider runs `claude` by default (**Binary path** `claude`), so the link is enough. To set it
 explicitly, put claudette's absolute path in **Binary path** under **Settings → Providers → Claude**,
-and add `CLAUDETTE_HOST` to the provider's environment variables if the server lacks it. In
+and add `CLAUDETTE_HOST` to the provider's environment variables if T3's environment lacks it. In
 `~/.t3/userdata/settings.json` that is:
 
 ```json
@@ -40,8 +41,8 @@ local checkout under the tool list and `git` rules T3 sets.
 ## Paseo
 
 [Paseo](https://paseo.sh) also drives Claude through a Claude provider. With the link, its built-in
-provider, which runs `claude`, reaches claudette. A provider of its own whose `command` is claudette
-also gives it a name and a host. Merge this into `~/.paseo/config.json` and run `paseo reload`:
+provider, which runs `claude`, reaches claudette. A separate provider whose `command` is claudette
+has its own name and remote machine. Merge this into `~/.paseo/config.json` and run `paseo reload`:
 
 ```json
 {
@@ -49,7 +50,7 @@ also gives it a name and a host. Merge this into `~/.paseo/config.json` and run 
     "providers": {
       "claude-mini": {
         "extends": "claude",
-        "label": "Claude on Mac mini",
+        "label": "Claude on mini",
         "command": ["/Users/me/.local/bin/claudette"],
         "env": { "CLAUDETTE_HOST": "mini" }
       }
@@ -58,30 +59,23 @@ also gives it a name and a host. Merge this into `~/.paseo/config.json` and run 
 }
 ```
 
-"Claude on Mac mini" then shows up as a provider with Claude's usual modes (plan, default,
+"Claude on mini" then shows up as a provider with Claude's usual modes (plan, default,
 acceptEdits, auto, bypassPermissions).
 
 ## magpie
 
 [magpie](https://usemagpie.ai) lends a Claude subscription to the other agents on the machine, such
-as Codex, OpenCode and Gemini CLI, by driving the local `claude` binary. Each turn runs Claude Code
-with magpie's MCP server as its only tools, and the agent's tool calls go back to the agent. magpie
-uses the `claude` it finds on `PATH`, so with the link it drives claudette, and the subscription
-signed in on the remote machine serves every agent on the local machine. `magpie accounts add claude` runs
-`claude auth`, which claudette passes to the remote machine.
+as Codex, OpenCode and Gemini CLI, by driving the local `claude` binary. magpie uses the `claude` it
+finds on `PATH`, so with the link it drives claudette, and the subscription signed in on the remote
+machine serves every agent on the local machine. `magpie accounts add claude` runs `claude auth`,
+which claudette passes to the remote machine.
 
 What to expect:
 
-- magpie's MCP server arrives in the run's `--mcp-config`, which claudette runs on the local machine, so it
-  reaches magpie's gateway on `127.0.0.1` as it would without claudette.
-- In its default interactive mode, magpie reads the session's transcript from `~/.claude/projects`
-  on the local machine, which is where claudette writes sessions.
-- Replies arrive one message at a time instead of streaming. magpie streams by loading a script into
-  Claude Code through `BUN_OPTIONS`, and that variable and the script stay on the local machine, so magpie
-  falls back to whole messages, as it does for any Claude Code that doesn't load the script.
+- Replies arrive one message at a time instead of streaming: magpie's streaming needs a script
+  loaded into a Claude Code on the local machine.
 - Only the remote machine's login is used. Saved accounts with their own `CLAUDE_CONFIG_DIR` don't
-  carry over, since a local machine path means nothing on the remote machine, which leaves magpie's
-  failover between Claude accounts with one account.
+  carry over, so magpie's failover between Claude accounts has one account to use.
 
 ## ACP clients
 
@@ -120,15 +114,8 @@ env = { CLAUDE_CODE_EXECUTABLE = "/Users/me/.local/bin/claudette", CLAUDETTE_HOS
 The adapter's standalone executable, from its releases, can be the `command` instead and needs no
 Node.js. Other clients take the same command and environment in their agent settings.
 
-What to expect:
-
-- It starts Claude Code with the full built-in tool set, which claudette replaces with the local machine's
-  tools, so edits land in the editor's checkout and the editor's diffs show local paths, as T3
-  Code's do.
-- The editor's MCP servers arrive in the run's MCP configuration and run on the local machine, as an SDK
-  host's do.
-- The adapter lists sessions from `~/.claude/projects` on the local machine, which is where claudette
-  writes them, so the editor's thread history shows the same sessions as `claude --resume`.
+Edits land in the editor's checkout and its diffs show local paths. The editor's MCP servers run on
+the local machine. Its thread history shows the same sessions as `claude --resume`.
 
 ## Other Agent SDK hosts
 
@@ -138,11 +125,11 @@ Any program built on the Claude Agent SDK can use claudette by setting the execu
 query({ prompt, options: { pathToClaudeCodeExecutable: "/Users/me/.local/bin/claudette", cwd } });
 ```
 
-## Other control planes
+## Other hosts
 
-These use claudette the same way:
+Each of these has a setting for the `claude` it runs:
 
-| Control plane | How it would use claudette |
+| Host | Setting |
 |---|---|
-| [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) | Its Claude Code executor speaks the same stream-json protocol, implemented on its own rather than through the Agent SDK. Set the executor's `base_command_override` to claudette. |
+| [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) | Set the Claude Code executor's `base_command_override` to claudette. |
 | [Claude Code UI](https://github.com/siteboon/claudecodeui) | Set `CLAUDE_CLI_PATH` to claudette. |

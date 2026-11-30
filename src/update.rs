@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use crate::VERSION;
+use crate::text::text;
 use crate::tunnel::{PLATFORMS, platform};
 
 const REPO: &str = "oshinop/claudette";
@@ -32,7 +33,10 @@ async fn latest_tag(client: &reqwest::Client) -> anyhow::Result<Option<String>> 
 
 pub async fn notice(prefix: String) -> Option<String> {
     let tag = latest_tag(&client(CHECK_TIMEOUT).ok()?).await.ok()??;
-    is_newer(&tag, VERSION).then(|| format!("claudette {} is out (this is {VERSION}): run `claudette {prefix}update`", tag.trim_start_matches('v')))
+    is_newer(&tag, VERSION).then(|| {
+        let tag = tag.trim_start_matches('v');
+        text!(format!("claudette {tag} is out (this is {VERSION}): run `claudette {prefix}update`"), format!("claudette {tag} 已发布（当前为 {VERSION}）：运行 `claudette {prefix}update`"))
+    })
 }
 
 async fn fetch(client: &reqwest::Client, url: &str) -> anyhow::Result<Vec<u8>> {
@@ -67,7 +71,7 @@ pub async fn update(version: Option<&str>, prefix: &str) -> anyhow::Result<i32> 
     let dir = exe.parent().context("this claudette's executable has no folder")?;
     ensure!(
         exe.file_name().is_some_and(|n| *n == *own),
-        "{} was not installed by the install script, which names the builds claudette-<platform>; update it the way it was installed",
+        "{} was not installed by the install script; update it the way it was installed",
         exe.display()
     );
     let client = client(DOWNLOAD_TIMEOUT)?;
@@ -83,7 +87,7 @@ pub async fn update(version: Option<&str>, prefix: &str) -> anyhow::Result<i32> 
                 None => latest_tag(&client).await.context("cannot find the latest release")?.context("no claudette release is published yet")?,
             };
             if version.is_none() && !is_newer(&tag, VERSION) {
-                println!("claudette {VERSION} is up to date");
+                println!("{}", text!(format!("claudette {VERSION} is up to date."), format!("claudette {VERSION} 已是最新版本。")));
                 return Ok(0);
             }
             let base = format!("https://github.com/{REPO}/releases/download/{tag}");
@@ -110,7 +114,7 @@ pub async fn update(version: Option<&str>, prefix: &str) -> anyhow::Result<i32> 
     let new_own = &staged.0.iter().find(|(_, path)| path.file_name().is_some_and(|n| *n == *own)).expect("every platform is staged").0;
     let new_version = run_version(new_own).await?;
     if version.is_none() && !is_newer(&new_version, VERSION) {
-        println!("claudette {VERSION} is up to date");
+        println!("{}", text!(format!("claudette {VERSION} is up to date."), format!("claudette {VERSION} 已是最新版本。")));
         return Ok(0);
     }
     staged.0.sort_by_key(|(_, path)| path.file_name().is_some_and(|n| *n == *own));
@@ -118,12 +122,12 @@ pub async fn update(version: Option<&str>, prefix: &str) -> anyhow::Result<i32> 
         std::fs::rename(temp, path).with_context(|| format!("cannot replace {}", path.display()))?;
         staged.0.remove(0);
     }
-    println!("Updated claudette {VERSION} to {new_version}.");
-    println!("Sessions already running keep {VERSION}; the remote machine gets {new_version} on the next session.");
+    println!("{}", text!(format!("Updated claudette {VERSION} to {new_version}."), format!("已将 claudette 从 {VERSION} 更新到 {new_version}。")));
+    println!("{}", text!(format!("Sessions already running stay on {VERSION}; sessions you start from here on use {new_version}."), format!("已在运行的会话继续使用 {VERSION}；之后启动的会话使用 {new_version}。")));
     if !is_newer(VERSION, &new_version) {
         let setup = Command::new(dir.join(&own)).arg(format!("{prefix}setup")).arg("--unanswered").env("CLAUDETTE_PREFIX", prefix).status().await;
         if let Err(e) = setup {
-            eprintln!("claudette: could not ask the new release's questions: {e}; run `claudette {prefix}setup`");
+            eprintln!("claudette: could not start setup: {e}; run `claudette {prefix}setup`");
         }
     }
     Ok(0)
