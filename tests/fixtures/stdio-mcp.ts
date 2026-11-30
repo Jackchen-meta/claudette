@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
+process.stderr.write("local-stdio-banner\n");
 const server = new McpServer({ name: "local-stdio", version: "1.0.0" });
 server.registerTool("where", { description: "Reports where this server runs" }, async () => ({
   content: [{ type: "text", text: `stdio-server-on:${hostname()} cwd:${process.cwd()}` }],

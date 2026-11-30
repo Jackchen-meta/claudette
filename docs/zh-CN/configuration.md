@@ -89,7 +89,7 @@ host = "mini"                                  # the remote machine's ssh name
 | `remote_nc` | 远程机器上的 Unix 套接字中继（relay），以 `<cmd> -U <path>` 形式运行（默认 `nc`）。 |
 | `forward_claude_env` | 是否将本机设置的 Claude Code 自身的变量传给远程 claude（默认 `true`）。包括 `ANTHROPIC_*`、`CLAUDE_*`、`DISABLE_*`、`ENABLE_*`、`MCP_*` 和 `VERTEX_REGION_*` 变量，Claude Code 的其他变量（如 `MAX_THINKING_TOKENS`、`API_TIMEOUT_MS` 和 `DO_NOT_TRACK`），以及它读取的凭据：`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_OAUTH_TOKEN`（连同刷新令牌和作用域）、Foundry、AWS 和 Bedrock 的密钥，以及 `MCP_CLIENT_SECRET`。提供商和端点设置（`ANTHROPIC_BASE_URL`、`CLAUDE_CODE_USE_*`，以及 Bedrock、Vertex 和 Foundry 设置）按原样传递，因此远程 claude 会像本地 claude 一样，使用你在本机设置的提供商、端点和凭据；远程机器必须能够访问该端点。不会转发的有：指向本机文件或目录的变量（`CLAUDE_CONFIG_DIR`、`CLAUDE_CODE_TMPDIR`、mTLS 密钥和证书等）、本机 claude 为其子进程设置的变量（`CLAUDE_CODE_SESSION_ID`、消息传递令牌等），以及这些变量族中的其他密钥和令牌，例如某个服务器的 `MCP_*_TOKEN`。设置文件中的 `env` 也按相同方式传递，但其中的凭据除外；凭据会与本机其余登录信息（`apiKeyHelper` 等）一起保留在本机。 |
 | `forward_env` | 额外传给远程 claude 的变量，不论变量是什么，也不论是否开启 `forward_claude_env`：例如 Bedrock 使用的 `["AWS_REGION", "AWS_PROFILE"]`，或 `["GITHUB_TOKEN"]`。转发的值绝不会出现在远程命令行上，避免被远程机器的其他用户读取（参见[设计](design.md#the-helper)）。 |
-| `log` | 用于追加记录每个中继帧，以及远程 claude 通过挂载发出的每个请求的文件。它包含提示词、文件内容和转发变量的值。 |
+| `log` | 用于追加记录每个中继帧、远程 claude 通过挂载发出的每个请求，以及本机 MCP server 写到 stderr 的内容的文件。它包含提示词、文件内容和转发变量的值。 |
 | `prefix` | claudette 自身命令的标记（默认 `+`：`claudette +doctor`、`+update`、`+version`、`+help`）。只要第一个参数以它开头，就会交给 claudette 处理，因此应选择不会出现在提示词开头的内容。不允许使用以 `-` 开头的前缀。 |
 
 <a id="plugins"></a>

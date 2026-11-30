@@ -285,12 +285,13 @@ impl Client {
                     .current_dir(launch.cwd())
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
-                    .stderr(Stdio::inherit())
+                    .stderr(Stdio::piped())
                     .kill_on_drop(true)
                     .spawn()
                     .map_err(|e| format!("could not start {command}: {e}"))?;
                 let stdin = child.stdin.take().expect("piped");
                 let stdout = child.stdout.take().expect("piped");
+                let stderr = child.stderr.take().expect("piped");
                 let client = Client::new(Transport::Stdio { stdin: tokio::sync::Mutex::new(stdin), child: tokio::sync::Mutex::new(child) }, notify, roots);
                 let weak = Arc::downgrade(&client);
                 let reader = tokio::spawn(async move {
@@ -304,6 +305,16 @@ impl Client {
                     }
                 });
                 client.tasks.lock().unwrap().push(reader);
+                let dir = format!("mcp-stderr:{name}");
+                let drain = tokio::spawn(async move {
+                    let mut stderr = BufReader::new(stderr);
+                    let mut line = Vec::new();
+                    while stderr.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+                        crate::log::trace(&dir, String::from_utf8_lossy(&line).trim_end());
+                        line.clear();
+                    }
+                });
+                client.tasks.lock().unwrap().push(drain);
                 if let Err(e) = client.initialize().await {
                     client.close().await;
                     return Err(e);

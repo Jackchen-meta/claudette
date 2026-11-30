@@ -16,7 +16,7 @@ function claude(dir: string, args: string[], env: Record<string, string> = {}) {
   const entries = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { dir: string; line: string });
   const spawn = entries.find((e) => e.dir === "spawn")?.line ?? "";
   const hooks = entries.filter((e) => e.dir === "hook").map((e) => JSON.parse(e.line));
-  return { code: proc.exitCode, result, out: `${stdout}\n${proc.stderr.toString()}`, spawn, hooks };
+  return { code: proc.exitCode, result, out: `${stdout}\n${proc.stderr.toString()}`, spawn, hooks, entries };
 }
 
 const leftoverSockets = async () => {
@@ -114,13 +114,15 @@ chmod 755 /tmp/probe-claude`,
     expect(await leftoverSockets()).toBe("0");
   });
 
-  test("a stdio MCP server from --mcp-config runs on the local machine, and its prompt runs as a slash command", async () => {
+  test("a stdio MCP server from --mcp-config runs on the local machine, its stderr goes to the log and not the terminal, and its prompt runs as a slash command", async () => {
     const dir = project();
     const id = await scenario([{ tool: "where", input: {} }, { text: "{{last_tool_result}}" }]);
     const config = { mcpServers: { local: { type: "stdio", command: "bun", args: ["/app/fixtures/stdio-mcp.ts"] } } };
     const mcp = ["--mcp-config", JSON.stringify(config), "--strict-mcp-config"];
     const run = claude(dir, ["-p", `[[scenario:${id}]] where`, "--output-format", "json", ...mcp, "--allowedTools", "mcp__local__where"], { ENABLE_TOOL_SEARCH: "false" });
     expect(run.result.result, run.out).toBe(`stdio-server-on:local cwd:${dir}`);
+    expect(run.out).not.toContain("local-stdio-banner");
+    expect(run.entries.some((e) => e.dir === "mcp-stderr:local" && e.line === "local-stdio-banner")).toBe(true);
 
     const prompt = claude(dir, ["-p", "/mcp__local__local-prompt", "--output-format", "json", ...mcp]);
     expect(prompt.code, prompt.out).toBe(0);
