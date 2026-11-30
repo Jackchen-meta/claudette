@@ -71,25 +71,39 @@ the redirect URL), and the tokens stay on the local machine, in `~/.config/claud
 local machine's plugins, as with a local claude. Sessions load what's installed and enabled, and the
 plugins' hooks and MCP servers run on the local machine.
 
-## Links and the clipboard
+## Browsing through the remote machine
 
-When a program on the remote machine opens a link, such as Claude Code signing in to a server you
-added with `--remote`, claudette can open it on the local machine. `claude +setup` asks where (the
+claudette opens a browser on the local machine that goes online through the remote machine.
+Websites see the remote machine's address, names resolve there, and `localhost` in the window is
+the remote machine's own. Use it to reach a dashboard or service only the remote machine can see,
+or to browse from where the remote machine is.
+
+```sh
+claude +browser                         # a window that goes online through the remote machine
+claude +browser https://example.com     # the same, opening a page
+```
+
+`+browser` stays in the terminal while you use the window. Quitting the browser ends it, and Ctrl-C
+in the terminal closes the window.
+
+Links that programs on the remote machine open come to the same browser, such as Claude Code
+signing in to a server you added with `--remote`. `claude +setup` asks which browser to use (the
 [`browser`](configuration.md#configure) setting):
 
-- In claudette's managed browser, the recommended choice: a separate browser that claudette manages
-  and that goes online through the remote machine. Websites see an everyday computer with a
-  fingerprint of its own for each remote machine, so they can't easily link the visit to you or
-  tell it apart from other visitors at the remote machine's address.
-- In the installed browser: your default browser, in a profile of its own for each remote machine,
+- The managed browser, the recommended choice: a separate browser that claudette manages and that
+  goes online through the remote machine. Websites see an everyday computer with a fingerprint of
+  its own for each remote machine, so they can't easily link the visit to you or tell it apart from
+  other visitors at the remote machine's address.
+- The installed browser: your default browser, in a profile of its own for each remote machine,
   that also goes online through the remote machine, WebRTC included. Websites see the remote
   machine's address, but the browser is your own, so they may recognize you. It works with browsers
   built on Chromium (Chrome, Brave, Edge and others) or Firefox; with Safari or another browser
   nothing opens.
-- Not on the local machine: programs on the remote machine show their links as usual.
+- Not on the local machine: programs on the remote machine show their links as usual, and
+  `+browser` asks you to choose a browser first.
 
-In either browser, a page on the remote machine's own `localhost`, like the one a sign-in returns
-to, opens too. Links open only over `https`, and `http` only to the remote machine's `localhost`.
+Pages open only over `https`, and `http` only to the remote machine's `localhost`, such as the page
+a sign-in returns to.
 
 The managed browser is [Camoufox](https://github.com/daijro/camoufox). `+setup` downloads it (about
 160 MB on macOS, 540 MB on Linux) and keeps it in `~/.config/claudette/browser`. A new claudette
@@ -98,11 +112,13 @@ machine gets its own profile, with no cookies or extensions from your usual brow
 same made-up computer. Websites see a language and time zone that match where the remote machine's
 connection comes out, and the local machine's operating system.
 
-A window of either browser stays connected to the remote machine while any session that opened a
-link there is running. If a window can't be kept on that connection, it never gets the link, and
-the program that opened the link gets an error saying why. Both browsers need the remote machine's
-sshd to allow TCP forwarding, which it does by default. [viahost](https://github.com/oshinop/viahost)
-describes how they work.
+The window stays connected to the remote machine while `+browser` or any session that opened a link
+there is running, and closes when the last of them ends. If a window can't be kept on that
+connection, it never gets the page, and you get an error saying why. The browser needs the remote
+machine's sshd to allow TCP forwarding, which it does by default.
+[viahost](https://github.com/oshinop/viahost) describes how it works.
+
+## The clipboard
 
 `pbcopy` and `pbpaste` on the remote machine use the local machine's clipboard (on Linux, through
 wl-clipboard, xclip or xsel).

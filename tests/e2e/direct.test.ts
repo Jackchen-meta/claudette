@@ -509,6 +509,28 @@ describe("links the remote claude opens", () => {
     }
   });
 
+  test("+browser opens a page in the managed browser through the remote machine without any session, ends when the window goes away, and asks for a browser when none is chosen", async () => {
+    onRemote(`nohup node -e 'require("http").createServer((q, r) => r.end("served-by:" + require("os").hostname() + q.url)).listen(8767, "127.0.0.1")' >/dev/null 2>&1 &`);
+    const bin = mkdtempSync(join(tmpdir(), "bin-"));
+    const out = join(bin, "opened.json");
+    try {
+      const none = Bun.spawnSync(["claudette", "+browser"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      expect(none.exitCode).toBe(1);
+      expect(none.stderr.toString()).toContain("No browser is chosen for the remote machine's links. Choose one with `claudette +setup`.");
+      installManaged("proxy");
+      openLinks();
+      const run = Bun.spawnSync(["claudette", "+browser", "http://localhost:8767/dashboard"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, FAKE_BROWSER_OUT: out }, timeout: 60_000 });
+      expect(run.exitCode, run.stderr.toString()).toBe(0);
+      const opened = JSON.parse(readFileSync(out, "utf8")) as { page: string };
+      expect(opened.page).toBe(`served-by:${onRemote("hostname")}/dashboard`);
+      expect(await until(() => Bun.spawnSync(["pgrep", "-f", "--", "-D 127.0.0.1:"]).stdout.toString().trim() === "", 5_000)).toBe(true);
+    } finally {
+      resetLinks();
+      onRemote("pkill -f 'listen(8767'");
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   test("until links are set to open here they are left to the remote programs; a Firefox that skips the remote machine's connection gets no link, and a missing one opens nothing", async () => {
     const server = installRemoteServer();
     const bin = mkdtempSync(join(tmpdir(), "bin-"));

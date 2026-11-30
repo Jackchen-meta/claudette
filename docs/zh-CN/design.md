@@ -169,6 +169,8 @@ claudette 不会改动无法解析的 `~/.claude.json`。与 Claude Code 一样�
 
 打开链接由 [viahost](https://github.com/oshinop/viahost) 完成，claudette 把它当作库使用：辅助程序在转发的 socket 上运行它的远程一端，claudette 提供它的本地一端，浏览器配置文件（profile）放在 `~/.config/claudette/browser`。窗口经由通往远程机器的 `ssh -D` 联网，因此远程机器的 sshd 必须允许 TCP 转发。设为 `managed` 时，窗口是 viahost 的托管浏览器，即 viahost 固定版本的 Camoufox，`claudette +setup` 让 viahost 下载它，只取这台机器用得到的文件，并用 viahost 携带的摘要校验；它为每台远程机器呈现一台虚构的电脑（生成方式见 viahost 的设计文档）。claudette 改用更新的固定版本时，`+setup --unanswered` 会在终端中下载它。设为 `installed` 时，窗口是已安装的浏览器：默认浏览器，每台远程机器各用一个单独的配置文件，启动时只带代理和 WebRTC 设置。
 
+`claudette +browser [url]` 走同一条路径，只是远程机器上没有程序发起请求。它在守护进程下运行远程机器的 `xdg-open`，只准备好链接脚本，因此窗口要先证明自己经由远程机器联网，才能拿到页面；不带 URL 时，远程一端会返回一个写有远程机器名称的起始页。之后 `+browser` 会一直等待，直到窗口关闭，或收到 Ctrl-C、SIGTERM 或 SIGHUP。每个打开过窗口的 claudette 进程都会在浏览器配置文件中登记自己，最后一个结束的进程会停止代理并关闭窗口，因此窗口绝不会比使用它的会话活得更久。
+
 `+setup` 把既不在 `config.toml` 中、也没有 `CLAUDETTE_*` 变量的键视为尚未回答；每个回答（包括 `none`）都会写入文件，因此回答过的问题不会再被 `--unanswered` 询问。安装脚本和 `+update` 会运行新构建产物的 `+setup --unanswered`：在终端中只询问这些问题，否则输出尚未回答的设置。`+setup` 用 `toml_edit` 编辑文件，只修改回答有变化的值，并保留它们的注释。
 
 <a id="sdk-relay"></a>

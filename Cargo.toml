@@ -36,7 +36,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 tokio-util = "0.7"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 toml_edit = "0.25.21"
-viahost = { git = "https://github.com/oshinop/viahost", rev = "3f237788dc99e06b0513962702fc2bb033224a06" }
+viahost = { git = "https://github.com/oshinop/viahost", rev = "92fe28a5a357452e44a30fb30d9bc9fc4f2def0c" }
 
 [profile.release]
 opt-level = 3

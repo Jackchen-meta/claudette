@@ -52,20 +52,32 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 
 `claude plugin install`、`claude plugin marketplace add` 和其他插件命令操作的是本地机器上的插件，与本地 claude 相同。会话会加载已安装且已启用的插件，插件的 hook 和 MCP 服务器在本地机器上运行。
 
-<a id="links-and-the-clipboard"></a>
-## 链接和剪贴板
+<a id="browsing-through-the-remote-machine"></a>
+## 经由远程机器浏览
 
-远程机器上的程序打开链接时（例如 Claude Code 登录用 `--remote` 添加的服务器），claudette 可以在本地机器上打开它。`claude +setup` 会问你在哪里打开（即 [`browser`](configuration.md#configure) 设置）：
+claudette 会在本地机器上打开一个经由远程机器联网的浏览器。网站看到的是远程机器的地址，域名在远程机器上解析，窗口中的 `localhost` 也是远程机器自己的。可以用它访问只有远程机器才能访问的面板或服务，或者从远程机器所在的地方浏览网页。
 
-- 在 claudette 的托管浏览器中打开，这是推荐的选择：一个由 claudette 管理、经由远程机器联网的单独浏览器。网站看到的是每台远程机器各自的一台普通电脑，带有它自己的指纹，因此很难把这次访问和你联系起来，也很难把它和远程机器地址上的其他访客区分开。
-- 在已安装的浏览器中打开：你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
-- 不在本地机器上打开：远程机器上的程序照常显示它们的链接。
+```sh
+claude +browser                         # 打开经由远程机器联网的窗口
+claude +browser https://example.com     # 同上，并打开一个页面
+```
 
-在这两种浏览器中，远程机器自己 `localhost` 上的页面（例如登录完成后返回的页面）也能打开。链接只会通过 `https` 打开，`http` 只限远程机器的 `localhost`。
+使用窗口期间，`+browser` 会一直留在终端中。退出浏览器即可结束它；在终端中按 Ctrl-C 会关闭窗口。
+
+远程机器上的程序打开的链接也会来到同一个浏览器，例如 Claude Code 登录用 `--remote` 添加的服务器。`claude +setup` 会问你用哪个浏览器（即 [`browser`](configuration.md#configure) 设置）：
+
+- 托管浏览器，这是推荐的选择：一个由 claudette 管理、经由远程机器联网的单独浏览器。网站看到的是每台远程机器各自的一台普通电脑，带有它自己的指纹，因此很难把这次访问和你联系起来，也很难把它和远程机器地址上的其他访客区分开。
+- 已安装的浏览器：你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
+- 不在本地机器上打开：远程机器上的程序照常显示它们的链接，`+browser` 会请你先选择一个浏览器。
+
+页面只会通过 `https` 打开，`http` 只限远程机器的 `localhost`，例如登录完成后返回的页面。
 
 托管浏览器是 [Camoufox](https://github.com/daijro/camoufox)。`+setup` 会下载它（macOS 上约 160 MB，Linux 上约 540 MB），放在 `~/.config/claudette/browser` 中。新版 claudette 可能需要更新的版本；`+doctor` 会提示，`+setup` 或 `+update` 会下载。每台远程机器使用单独的浏览器配置文件，不带你平时浏览器的 Cookie 或扩展，并始终使用同一台虚构电脑。网站看到的语言和时区与远程机器连接出口所在地一致，操作系统则是本地机器的操作系统。
 
-只要还有在该远程机器上打开过链接的会话在运行，两种浏览器的窗口都与远程机器保持连接。如果窗口无法保持在这条连接上，它就拿不到链接，打开链接的程序会收到说明原因的错误。两种浏览器都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
+只要 `+browser` 或任何在该远程机器上打开过链接的会话还在运行，窗口就与远程机器保持连接；最后一个结束时，窗口随之关闭。如果窗口无法保持在这条连接上，它就拿不到页面，你会收到说明原因的错误。浏览器需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
+
+<a id="the-clipboard"></a>
+## 剪贴板
 
 远程机器上的 `pbcopy` 和 `pbpaste` 使用本地机器的剪贴板（在 Linux 上通过 wl-clipboard、xclip 或 xsel）。
 

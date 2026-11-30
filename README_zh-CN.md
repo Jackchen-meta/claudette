@@ -18,6 +18,7 @@
 
 - 任何启动 Claude Code 的程序都能原样启动 claudette，你的设置、权限规则、hook、skill、插件和 MCP 服务器也都像在本地一样生效。
 - Claude Code 本身在远程机器上运行，所以配置一般的本地机器也能同时跑多个 agent，本机不必安装或登录 Claude Code。
+- 本地机器上有一个经由远程机器联网的浏览器：`claudette +browser` 会打开它，远程机器上的程序打开的链接（例如登录页面）也会来到这里。托管浏览器向网站呈现的是一台有自己指纹的普通电脑，而不是你的。
 - claudette 不发送遥测数据，Claude Code 自己的遥测从远程机器发出。
 - 本地机器休眠或断网后，会话依然保留。
 
@@ -27,6 +28,7 @@
 - [T3 Code](https://github.com/pingdotgg/t3code) 和 [Paseo](https://paseo.sh) 会同时运行多个 Claude 线程；用了 claudette，这些线程都在家里的 Mac mini 上运行（配置方法：[T3 Code](docs/zh-CN/hosts.md#t3-code)、[Paseo](docs/zh-CN/hosts.md#paseo)）。
 - [magpie](https://usemagpie.ai) 将 Claude 订阅提供给 Codex、OpenCode 和其他 agent 使用；使用 claudette 后，远程机器上已登录的订阅就能供本地机器上的 agent 使用（[配置方法](docs/zh-CN/hosts.md#magpie)）。
 - 支持 [ACP](https://agentclientprotocol.com) 的客户端，例如 Zed、JetBrains AI Assistant、[Toad](https://github.com/batrachianai/toad) 和 [acpc](https://github.com/AkaraChen/acpc)，通过 [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) 适配器运行 Claude；在适配器后面接上 claudette，Claude 就在远程机器上运行，处理的是本地机器上的文件（[配置方法](docs/zh-CN/hosts.md#acp-clients)）。
+- 只有远程机器才能访问的面板、管理页面或登录页面，可以在本地机器的窗口中打开；网站看到的是远程机器的地址，在托管浏览器中还会看到一台不属于你的电脑（[浏览](docs/zh-CN/usage.md#browsing-through-the-remote-machine)）。
 
 <a id="set-up"></a>
 ## 安装配置

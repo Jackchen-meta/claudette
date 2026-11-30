@@ -7,7 +7,8 @@ use crate::mount::workdir;
 use crate::plugins;
 use crate::settings;
 use crate::sockets::{Forwards, SocketHub};
-use crate::ssh::{claude_command, forwarded_env};
+use crate::ssh::{claude_command, forwarded_env, helper_command, shell_quote};
+use crate::text::text;
 use crate::tools::Workspace;
 use crate::userconfig::{Delivery, UserConfig};
 
@@ -28,6 +29,52 @@ pub async fn passthrough(config: &Config, argv: &[String], cwd: &Path) -> anyhow
     let result = run_remote(config, forwards, claude_command(config, &script, argv)).await;
     hub.close();
     result
+}
+
+pub async fn browse(config: &Config, url: Option<&str>, prefix: &str) -> anyhow::Result<i32> {
+    let Some(opener) = opener(config) else {
+        anyhow::bail!(text!(
+            format!("No browser is chosen for the remote machine's links. Choose one with `claudette {prefix}setup`."),
+            format!("尚未为远程机器的链接选择浏览器。请用 `claudette {prefix}setup` 选择。"),
+        ));
+    };
+    let hub = SocketHub::new()?;
+    let mut forwards = Forwards::new();
+    let desktop = hub.serve_desktop(&mut forwards, Some(opener.clone()))?;
+    let script = workdir::with_desktop(&forwards, &desktop, true);
+    let open = std::iter::once("xdg-open".to_owned()).chain(url.map(shell_quote)).collect::<Vec<_>>().join(" ");
+    let code = run_remote(config, forwards, helper_command(&script, &open)).await;
+    hub.close();
+    let code = code?;
+    if code == 0 {
+        let host = &config.host;
+        eprintln!(
+            "{}",
+            text!(
+                format!("The browser goes online through {host} until you quit it or press Ctrl-C here."),
+                format!("在你退出浏览器或在这里按 Ctrl-C 之前，浏览器经由 {host} 联网。"),
+            )
+        );
+        wait_for_quit(&opener).await?;
+    }
+    Ok(code)
+}
+
+async fn wait_for_quit(opener: &viahost::Opener) -> anyhow::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let (mut int, mut term, mut hup) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?, signal(SignalKind::hangup())?);
+    loop {
+        tokio::select! {
+            _ = int.recv() => return Ok(()),
+            _ = term.recv() => return Ok(()),
+            _ = hup.recv() => return Ok(()),
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
+                if !opener.window_open().unwrap_or(false) {
+                    return Ok(());
+                }
+            }
+        }
+    }
 }
 
 fn opener(config: &Config) -> Option<Arc<viahost::Opener>> {

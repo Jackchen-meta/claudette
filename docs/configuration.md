@@ -7,8 +7,8 @@ English · [简体中文](zh-CN/configuration.md)
 The remote machine needs:
 
 - Claude Code 2.1.319 or later, and a POSIX shell;
-- sshd, which also has to allow TCP forwarding (`AllowTcpForwarding`, on by default) for
-  [links](usage.md#links-and-the-clipboard) to open on the local machine;
+- sshd, which also has to allow TCP forwarding (`AllowTcpForwarding`, on by default) for the
+  [browser](usage.md#browsing-through-the-remote-machine) that goes online through it;
 - `nc` with `-U`, which macOS ships;
 - `sshfs`, to mount the project: the `sshfs` package (FUSE 3) on Linux, or sshfs from
   [macFUSE](https://macfuse.github.io) or [FUSE-T](https://www.fuse-t.org) on macOS;
@@ -111,7 +111,7 @@ in English and Simplified Chinese.
 | Setting | Meaning |
 |---|---|
 | `host` | the remote machine's address: a host name or IP address, `user@host`, an `ssh://user@host:port` URL, or an alias from `~/.ssh/config`. A URL carries no key or other options; those go in `~/.ssh/config` or the `ssh` setting. |
-| `browser` | where the remote machine's links open (see [links](usage.md#links-and-the-clipboard)): `"managed"`, claudette's managed browser, which goes online through the remote machine and shows websites an everyday computer with its own fingerprint for each remote machine; `"installed"`, your default browser in a profile of its own for each remote machine, which also goes online through the remote machine; or `"none"`, leaving links to the remote machine, as happens without the setting. `claudette +setup` downloads the managed browser when you choose it; if you set `"managed"` by hand, run `+setup` once too. |
+| `browser` | which browser goes online through the remote machine, for `+browser` and for the links the remote machine opens (see [browsing](usage.md#browsing-through-the-remote-machine)): `"managed"`, claudette's managed browser, which shows websites an everyday computer with its own fingerprint for each remote machine; `"installed"`, your default browser in a profile of its own for each remote machine; or `"none"`, leaving links to the remote machine, as happens without the setting. `claudette +setup` downloads the managed browser when you choose it; if you set `"managed"` by hand, run `+setup` once too. |
 | `ssh` | ssh command and options, as a list or a string. By default, sessions share one connection, kept open for 10 minutes (`ControlMaster`); with this setting each session opens its own. These options come before claudette's and ssh keeps the first value it sees, so `-o BatchMode=no` here overrides claudette's; a `BatchMode` line in `~/.ssh/config` does not. |
 | `detach_timeout` | how long the remote machine keeps a session waiting for the local machine to reconnect before it stops the remote claude: seconds, or `"90s"`, `"30m"`, `"12h"` (default `"12h"`) |
 | `remote_claude` | claude command on the remote machine (default `claude`; `~/.local/bin` is on its PATH) |

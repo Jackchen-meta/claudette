@@ -9,7 +9,7 @@
 远程机器需要：
 
 - Claude Code 2.1.319 或更高版本，以及 POSIX shell；
-- sshd，并且要允许 TCP 转发（`AllowTcpForwarding`，默认开启），[链接](usage.md#links-and-the-clipboard)才能在本地机器上打开；
+- sshd，并且要允许 TCP 转发（`AllowTcpForwarding`，默认开启），经由它联网的[浏览器](usage.md#browsing-through-the-remote-machine)才能使用；
 - 支持 `-U` 的 `nc`，macOS 已自带；
 - 用于挂载项目的 `sshfs`：Linux 上的 `sshfs` 软件包（FUSE 3），或 macOS 上来自 [macFUSE](https://macfuse.github.io) 或 [FUSE-T](https://www.fuse-t.org) 的 sshfs；
 - 沙箱，因为 claude 始终在沙箱中运行：Linux 上使用 bubblewrap（`bwrap`），macOS 上使用内置的 `sandbox-exec`。
@@ -78,7 +78,7 @@ host = "mini"                                  # 远程机器的地址
 | 设置 | 含义 |
 |---|---|
 | `host` | 远程机器的地址：主机名或 IP 地址、`user@host`、`ssh://user@host:port` URL，或 `~/.ssh/config` 中的别名。URL 不携带密钥或其他选项；这些应放在 `~/.ssh/config` 或 `ssh` 设置中。 |
-| `browser` | 远程机器的链接在哪里打开（参见[链接](usage.md#links-and-the-clipboard)）：`"managed"`，claudette 的托管浏览器，经由远程机器联网，为每台远程机器向网站呈现一台有自己指纹的普通电脑；`"installed"`，你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网；或 `"none"`，把链接交给远程机器处理，不设置时也是如此。选择托管浏览器时，`claudette +setup` 会下载它；如果手动设置为 `"managed"`，也要运行一次 `+setup`。 |
+| `browser` | 哪个浏览器经由远程机器联网，供 `+browser` 和远程机器打开的链接使用（参见[浏览](usage.md#browsing-through-the-remote-machine)）：`"managed"`，claudette 的托管浏览器，为每台远程机器向网站呈现一台有自己指纹的普通电脑；`"installed"`，你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile）；或 `"none"`，把链接交给远程机器处理，不设置时也是如此。选择托管浏览器时，`claudette +setup` 会下载它；如果手动设置为 `"managed"`，也要运行一次 `+setup`。 |
 | `ssh` | ssh 命令及选项，可以是列表或字符串。默认情况下，会话共享一个连接，保留 10 分钟（`ControlMaster`）；设置此项后，每个会话各自建立连接。这些选项排在 claudette 的选项之前，且 ssh 采用遇到的第一个值，因此这里的 `-o BatchMode=no` 会覆盖 claudette 的设置；`~/.ssh/config` 中的 `BatchMode` 行则不会。 |
 | `detach_timeout` | 远程机器等待本地机器重连的时长，超过后会停止远程 claude：可以是秒数，或 `"90s"`、`"30m"`、`"12h"`（默认 `"12h"`）。 |
 | `remote_claude` | 远程机器上的 claude 命令（默认 `claude`；其 PATH 包含 `~/.local/bin`）。 |

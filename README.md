@@ -20,6 +20,9 @@ one. Your files, builds and git stay on the local machine, and the remote machin
   hooks, skills, plugins and MCP servers apply as they would locally.
 - Claude Code itself runs on the remote machine, so a modest local machine can keep many agents
   going at once, without a Claude Code install or login of its own.
+- A browser on the local machine that goes online through the remote machine: `claudette +browser`
+  opens one, and links that programs there open, such as sign-in pages, land in it. The managed
+  browser shows websites an everyday computer with its own fingerprint, not yours.
 - claudette sends no telemetry, and Claude Code's own leaves from the remote machine.
 - Sessions survive the local machine sleeping or the network dropping.
 
@@ -36,6 +39,9 @@ one. Your files, builds and git stay on the local machine, and the remote machin
   Claude through the [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp)
   adapter; with claudette behind it, Claude runs on the remote machine and works on the local machine's
   files ([setup](docs/hosts.md#acp-clients)).
+- A dashboard, admin page or sign-in that only the remote machine can reach opens in a window on
+  the local machine, where websites see the remote machine's address and, in the managed browser,
+  a computer that isn't yours ([browsing](docs/usage.md#browsing-through-the-remote-machine)).
 
 ## Set up
 

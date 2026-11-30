@@ -393,6 +393,14 @@ When claudette moves to a newer pin, `+setup --unanswered` downloads it, in a te
 `installed` the window is the default browser in a profile of its own for each remote machine,
 started with only its proxy and WebRTC settings.
 
+`claudette +browser [url]` takes the same path with nobody on the remote machine asking. It runs
+the remote machine's `xdg-open` under a holder with only the link scripts set up, so the window
+proves it goes through the remote machine before it gets the page; with no URL, the remote side
+answers with a start page naming the remote machine. `+browser` then waits until the window is
+gone or it gets Ctrl-C, SIGTERM or SIGHUP. Each claudette process that opened a window records
+itself in the profile, and the last one to end stops the proxy and quits the window, so a window
+never outlives the sessions that use it.
+
 `+setup` treats a key that is in neither `config.toml` nor a `CLAUDETTE_*` variable as unanswered;
 every answer, `none` included, is written, so a question once answered is never asked again by
 `--unanswered`. The install script and `+update` run the new build's `+setup --unanswered`, which

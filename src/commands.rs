@@ -37,6 +37,7 @@ pub fn see_help(prefix: &str) -> String {
 fn usage(prefix: &str) -> String {
     let own = [
         ("setup", text!("choose the remote machine and where its links open", "选择远程机器，以及它的链接在哪里打开")),
+        ("browser [url]", text!("open a browser that goes online through the remote machine", "打开经由远程机器联网的浏览器")),
         ("doctor", text!("check ssh, the remote machine and the browser for its links", "检查 ssh、远程机器和打开其链接的浏览器")),
         ("update [version]", text!("install the latest release, or the one named", "安装最新版本，或指定的版本")),
         ("version", text!("print claudette's version", "显示 claudette 的版本")),
@@ -76,6 +77,12 @@ pub async fn run(command: &str, args: &[String], prefix: &str, cwd: &Path) -> an
             [flag] if flag == "--unanswered" => crate::setup::setup(prefix, true).await?,
             _ => bail!("`{prefix}setup` takes no arguments; {}", see_help(prefix)),
         },
+        "browser" => {
+            anyhow::ensure!(args.len() <= 1, "`{prefix}browser` takes at most a URL; {}", see_help(prefix));
+            let config = Config::load()?;
+            crate::log::open(config.log_file.clone());
+            crate::run::browse(&config, args.first().map(String::as_str), prefix).await?
+        }
         other => bail!("unknown command `{prefix}{other}`; {}", see_help(prefix)),
     };
     if let Some(notice) = notice

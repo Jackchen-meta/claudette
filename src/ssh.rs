@@ -148,9 +148,15 @@ pub struct Script {
 pub fn claude_command(config: &Config, script: &Script, args: &[String]) -> String {
     let mut run = vec![shell_quote(&config.remote_claude)];
     run.extend(args.iter().map(|a| shell_quote(a)));
-    let run = run.join(" ");
+    with_setup(&requirement_check(config, script.needs), script, &run.join(" "))
+}
+
+pub fn helper_command(script: &Script, run: &str) -> String {
+    with_setup("", script, run)
+}
+
+fn with_setup(check: &str, script: &Script, run: &str) -> String {
     let setup = &script.setup;
-    let check = requirement_check(config, script.needs);
     if script.cleanup.is_empty() {
         return format!("{REMOTE_PATH}\n{check}\nset --\n{setup}\nexec \"$@\" {run}");
     }

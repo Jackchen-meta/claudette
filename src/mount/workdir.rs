@@ -79,12 +79,17 @@ fn desktop_lines(socket: &str, links: bool) -> Vec<String> {
 }
 
 pub fn enter_with_desktop(cwd: &Path, forwards: &Forwards, desktop: &str, links: bool) -> Script {
+    let mut script = with_desktop(forwards, desktop, links);
+    script.setup = format!("{}\n{}", script.setup, enter_lines(cwd));
+    script
+}
+
+pub fn with_desktop(forwards: &Forwards, desktop: &str, links: bool) -> Script {
     let mut setup = vec![
         format!("T={}", run_prefix(&forwards.run)),
         "[ -n \"${CLAUDETTE_HELPER:-}\" ] || { echo 'claudette: no helper to reach the local machine' >&2; exit 1; }".to_owned(),
     ];
     setup.extend(desktop_lines(desktop, links));
-    setup.push(enter_lines(cwd));
     let remove: Vec<String> = forwards.list.iter().map(|f| shell_quote(&f.remote)).chain(forwards.files.iter().map(|f| shell_quote(&f.remote))).collect();
     let mut cleanup = vec!["rm -rf \"$T.bin\"".to_owned()];
     if !remove.is_empty() {
