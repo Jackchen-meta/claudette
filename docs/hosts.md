@@ -12,10 +12,10 @@ A host is a program that launches `claude` for you, such as T3 Code or an editor
 - Through the host's own binary setting, set to claudette's absolute path. That works whatever the
   host's `PATH` holds.
 
-The host must run on the local machine, with your ssh agent, and with the remote machine set, as
-`host` in claudette's [settings](configuration.md#configure) or `CLAUDETTE_HOST` in the host's
-environment. A host's phone app connects to that local machine process, so the local machine has to
-stay awake while you use it.
+Run the host on the local machine, where it can use your ssh agent. claudette also needs the remote
+machine: set `host` in its [settings](configuration.md#configure), or `CLAUDETTE_HOST` in the host's
+environment. A host's phone app connects to that process on the local machine, so the local machine
+has to stay awake while you use it.
 
 ## T3 Code
 
@@ -40,9 +40,10 @@ local checkout under the tool list and `git` rules T3 sets.
 
 ## Paseo
 
-[Paseo](https://paseo.sh) also drives Claude through a Claude provider. With the link, its built-in
-provider, which runs `claude`, reaches claudette. A separate provider whose `command` is claudette
-has its own name and remote machine. Merge this into `~/.paseo/config.json` and run `paseo reload`:
+[Paseo](https://paseo.sh) also drives Claude through a Claude provider. With the link in place, its
+built-in provider runs claudette when it runs `claude`. A separate provider whose `command` is
+claudette has its own name and remote machine. Merge this into `~/.paseo/config.json` and run
+`paseo reload`:
 
 ```json
 {

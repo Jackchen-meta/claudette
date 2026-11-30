@@ -69,9 +69,11 @@ claudette 根据参数选择以下路径之一：
 - `--continue`、`--resume <id>` 和 `/resume` 列表能看到项目的每个会话：既包括切换前本地 claude 写下的，也包括通过终端或宿主（host）由 claudette 启动的。
 - 宿主能在预期位置找到会话记录（T3 Code 恢复线程前、SDK 的 `forkSession`），在本机创建的分支会话也能在远程机器上恢复。
 - 远程机器不会在磁盘上保留会话历史。首次运行时，它之前为该项目保存的会话会移入本机目录（移动失败时，下次运行会重试）。
-- claude 写入的内容会逐个完整行地将远程目录路径转换为本机路径，因此会话记录与本地 claude 的一致。无法通过 `..` 或符号链接访问目录之外的内容。
+- claudette 会把 claude 写入内容中的远程目录路径转换为本机路径，每次处理一个完整行，因此会话记录与本地 claude 写的一致。无法通过 `..` 或符号链接访问目录之外的内容。
 
-会话记录只由所属会话的 claude 写入，不会有其他写入者，因此会话挂载的近端采用后写。它会为 claude 创建或追加的每份会话记录保留副本，内容与本机保存的一致（使用同一段代码将远程路径转换为本机路径），并立即响应 claude 对它的打开、写入、查找和读取。每次写入仍会在发生时按顺序发往本机，使用近端选定的句柄，因此本地机器无需等待打开操作，本机读取会话记录的 hook 也能看到 claude 在运行 hook 前写下的内容。本机的响应仅用于检查：本机拒绝某次写入时，claude 对该文件的下一次写入或关闭会失败；本机拒绝打开时，副本会被丢弃，之后重新由本机提供会话记录。通知会立即输出到 stderr；使用终端时则在会话结束后输出，因为在此之前终端由 claude 的界面占用。本机离线期间，近端仍会响应写入，直到待发送数据达到 16 MB；之后 claude 的后续请求也会等待。会话结束时会等待本机确认最后一次写入。正在恢复的会话记录（`--resume <id>`，或 `--continue` 恢复的最新记录）会完整随预热数据传输，上限为 8 MB；其他被 claude 打开以追加的记录会先通过批量发送的读取请求获取，上限相同。更大的记录则直接写穿，每次写入需要一次往返。
+会话记录只由所属会话的 claude 写入，因此会话挂载的近端采用后写。它会为 claude 创建或追加的每份会话记录保留副本，内容与本机保存的一致（使用同一段代码将远程路径转换为本机路径），并立即响应 claude 对它的打开、写入、查找和读取。每次写入仍会在发生时按顺序发往本机，使用近端选定的句柄。因此 claude 从不等待本机完成打开操作，本机读取会话记录的 hook 也能看到 claude 在运行 hook 前写下的内容。
+
+本机的响应只用于检查。本机拒绝某次写入时，claude 对该文件的下一次写入或关闭会失败；本机拒绝打开时，副本会被丢弃，之后由本机提供这份会话记录。通知会立即输出到 stderr；使用终端时则在会话结束后输出，因为在此之前终端由 claude 的界面占用。本机离线期间，近端仍会响应写入，直到待发送数据达到 16 MB；之后 claude 的后续请求也会等待。会话结束时会等待本机确认最后一次写入。正在恢复的会话记录（`--resume <id>`，或 `--continue` 恢复的最新记录）会完整随预热数据传输，上限为 8 MB。其他被 claude 打开以追加的记录会先通过批量发送的读取请求获取，上限相同。更大的记录则直接写穿，每次写入需要一次往返。
 
 使用独立会话存储的宿主（`--session-mirror`）仍会收到 claude 的镜像帧，路径符合其存储的预期。
 
@@ -104,9 +106,9 @@ claudette 根据参数选择以下路径之一：
 
 两个会话通过各自的挂载锁定并改写 `.claude.json`，因此该目录的挂载不缓存任何内容（关闭 sshfs 的目录缓存，以及内核的名称、属性缓存；macOS 上还关闭数据缓存）。缓存的条目会让一个会话看到另一个会话已经释放的锁；在 macOS 上，还会让它覆盖另一个会话的修改。
 
-你的 `~/.claude/CLAUDE.md` 会与项目的记忆文件一起进入环境提示词。这些文件中的导入会在本机按 Claude Code 的规则展开：相对路径从导入它的文件解析，`~/` 从主目录解析，按深度优先顺序处理，因此被导入的指令位于引用它的文件之前。循环和重复路径只包含一次，缺失的导入会跳过，导入最多深入四跳。
+你的 `~/.claude/CLAUDE.md` 会与项目的记忆文件一起进入环境提示词。claudette 在本机按 Claude Code 的规则展开这些文件中的导入：相对路径从导入它的文件解析，`~/` 从主目录解析，按深度优先顺序处理，因此被导入的指令位于引用它的文件之前。循环和重复路径只包含一次，缺失的导入会跳过，导入最多深入四跳。
 
-有些设置只对 tool 有意义，但 claude 将这些 tool 视为 MCP tool，无法对它们应用相应设置。claudette 会自行应用这些设置，来源包括 claude 加载的每个设置文件（用户、项目、本地、调用方的 `--settings`），以及 `--allowedTools` 和 `--disallowedTools`：
+有些设置只对 tool 有意义，而 claude 把本地 tool 当作 MCP tool，无法对它们应用这些设置。claudette 会自行应用，来源包括 claude 加载的每个设置文件（用户、项目、本地、调用方的 `--settings`），以及 `--allowedTools` 和 `--disallowedTools`：
 
 - `Bash(…)` 规则。
 - `Read(…)` 和 `Edit(…)` 路径规则，遵循 Claude Code 的语义：以 `//`、`~/`、`/`（设置文件自身的根目录）或工作目录为锚点的 gitignore 模式；deny 优先于 ask，ask 优先于 allow；`Read` 覆盖 Read、Glob 和 Grep，`Edit` 覆盖 Edit、Write 和 NotebookEdit，`Read` 的 deny 还会阻止 Edit 和 Write。tool 运行时会再次检查 deny，因此任何批准（预先批准、模式、宿主的回答）都不能解除它，搜索也会排除被拒绝的文件。对于 ask 规则，远程 claude 会获得覆盖相应 `mcp__cc__*` tool 的 ask 规则，因此即使不带限定的 allow（`Write`）覆盖该 tool，调用仍会进入权限检查；随后 claudette 会批准 ask 规则未覆盖的调用，与该 allow 原本的作用一致。
@@ -132,7 +134,7 @@ claude mcp list
 claude mcp remove docs
 ```
 
-无法解析的 `~/.claude.json` 会保持原样，而不会被改写。与 Claude Code 一样，如果同一作用域中已有同名服务器，无论它在哪个文件中，添加都会失败。`list` 和 `get` 会连接每个服务器后输出 Claude Code 的状态：本地服务器在本机检查，远程服务器通过远程机器上辅助程序的 `probe` 命令检查，所有远程服务器只用一次 ssh 调用。`add-from-claude-desktop` 读取本机 Claude Desktop 的配置（macOS，或 WSL 中的 Windows 用户文件夹），并用 Claude Code 的选择界面列出其中的 stdio 服务器。不支持 `claude mcp serve`。
+claudette 不会改动无法解析的 `~/.claude.json`。与 Claude Code 一样，如果同一作用域中已有同名服务器，无论它在哪个文件中，添加都会失败。`list` 和 `get` 会连接每个服务器后输出 Claude Code 的状态：本地服务器在本机检查，远程服务器通过远程机器上辅助程序的 `probe` 命令检查，所有远程服务器只用一次 ssh 调用。`add-from-claude-desktop` 读取本机 Claude Desktop 的配置（macOS，或 WSL 中的 Windows 用户文件夹），并用 Claude Code 的选择界面列出其中的 stdio 服务器。不支持 `claude mcp serve`。
 
 名称冲突时，宿主的服务器优先，其次是 claudette 自己的服务器（本地作用域优先于用户作用域），然后依次是 `~/.claude.json` 的本地作用域、项目的 `.mcp.json`、`~/.claude.json` 的用户作用域。`${VAR}` 和 `${VAR:-default}` 从本机环境展开，远程服务器也一样。
 
@@ -140,14 +142,14 @@ claude mcp remove docs
 - 桥接声明 Claude Code 的客户端能力（根目录、表单和 URL 信息征询）。它自己用会话的本地文件夹回答 `roots/list`。在终端或 `-p` 会话中，信息征询通过 socket 发给 claude；在 SDK 会话中，中继把它作为 Claude Code 的 `elicitation` 控制请求发给宿主，再把宿主的回答交给服务器，宿主回答错误时交给服务器的是 `cancel`。
 - `headersHelper` 在本机按 Claude Code 的方式运行：在 shell 中运行，工作目录为项目文件夹（本地作用域、`.mcp.json`）、`~/.claude`（用户作用域）或插件根目录，最多运行十秒；由仓库或插件提供时不带类似凭据的环境变量；tool 调用得到 401 或 403 后会再次运行。
 - OAuth 也在本机运行，借助 `rmcp` 的授权支持：从服务器的 401 质询开始发现，除非 `oauth.clientId` 指定了客户端，否则进行动态客户端注册，使用 PKCE，以服务器的 URL 作为 `resource`，回调在本机回环地址的随机端口或 `oauth.callbackPort` 上接收。服务器的令牌、注册信息和客户端密钥保存在 `~/.config/claudette/mcp-oauth/<sha256>.json`（`0600`）中，按作用域、项目、名称、URL 和客户端 id 区分，因此以其他 URL 重新添加的服务器会重新开始。只有当服务器的 `headers` 和 `headersHelper` 都没有提供 `Authorization` 时，桥接才会发送令牌；令牌过期或调用得到 401 时会刷新，并重试该调用一次。
-- 远程服务器由远程 claude 在沙箱内启动，工作目录为挂载的项目。其定义以仅远程用户可读的文件形式传到远程机器，随本次运行的首批帧发送，结束时移除，绝不出现在命令行上。
-- `.mcp.json` 中的服务器获批后才会运行，正如 Claude Code 会在启动前请求批准一样：批准记录位于 `.claude/settings.local.json` 或 `.claude/settings.json` 的 `enabledMcpjsonServers`（或 `enableAllProjectMcpServers`）中，或 `~/.claude.json` 中该项目的条目中。claudette 会列出尚未批准的服务器。`claude mcp add --scope project` 会批准其添加的服务器。
+- 远程 claude 在沙箱内启动远程服务器，工作目录为挂载的项目。服务器定义以仅远程用户可读的文件形式传到远程机器，随本次运行的首批帧发送，结束时移除，绝不出现在命令行上。
+- `.mcp.json` 中的服务器与 Claude Code 中一样，获批后才会运行：批准记录位于 `.claude/settings.local.json` 或 `.claude/settings.json` 的 `enabledMcpjsonServers`（或 `enableAllProjectMcpServers`）中，或 `~/.claude.json` 中该项目的条目中。claudette 会列出尚未获批的服务器。`claude mcp add --scope project` 会批准它添加的服务器。
 - `claude plugin …` 在本机的插件存储上运行 Claude Code 自身的插件命令（参见[插件](#plugins)）。
 
 <a id="plugins"></a>
 ### 插件
 
-会话获得的插件与 Claude Code 在本机加载的相同：已安装在本机（`~/.claude/plugins/installed_plugins.json` 中，属于用户或此项目；项目的安装优先），或在 `enabledPlugins` 中指定，并且已启用。启用状态依次由 `--setting-sources` 加载的用户、项目和本地设置中的 `enabledPlugins`、调用方的 `--settings`，以及优先级最高的托管设置文件决定；若没有任何设置指定某插件，则由其清单的 `defaultEnabled` 决定（除非为 `false`，否则启用）。每个插件都通过 SFTP 只读提供，挂载到 `/tmp/claudette-<run>.plugins/<name>-<marketplace>`，并通过 `--plugin-dir` 加载，因此其 skill、agent、命令和输出样式都来自本地机器。项目设置和调用方 `--settings` 的视图会去掉 `enabledPlugins` 和 `extraKnownMarketplaces`，因此远程 claude 不会安装或加载远程机器上的任何插件；保存项目设置时，会保留本机文件中这些字段的原值。
+会话获得的插件与 Claude Code 在本机加载的相同：已安装在本机（`~/.claude/plugins/installed_plugins.json` 中，属于用户或此项目；项目的安装优先），或在 `enabledPlugins` 中指定，并且已启用。启用状态依次由 `--setting-sources` 加载的用户、项目和本地设置中的 `enabledPlugins`、调用方的 `--settings`，以及优先级最高的托管设置文件决定；若没有任何设置指定某插件，则由其清单的 `defaultEnabled` 决定（除非为 `false`，否则启用）。claudette 通过 SFTP 只读提供每个插件，挂载到 `/tmp/claudette-<run>.plugins/<name>-<marketplace>`，并通过 `--plugin-dir` 加载，因此其 skill、agent、命令和输出样式都来自本机。项目设置和调用方 `--settings` 的视图会去掉 `enabledPlugins` 和 `extraKnownMarketplaces`，因此远程 claude 不会安装或加载远程机器上的任何插件；保存项目设置时，会保留本机文件中这些字段的原值。
 
 插件的 hook 和 MCP server 在本机运行：
 
@@ -156,7 +158,7 @@ claude mcp remove docs
 
 插件选项（`userConfig`）使用 Claude Code 在本机保存的值：用户设置、调用方 `--settings` 和托管设置中的 `pluginConfigs`，敏感值来自 Claude Code 的凭据存储（macOS 上为钥匙串条目 `Claude Code-credentials` 中的 `pluginSecrets`，或 `~/.claude/.credentials.json`；仅为具有敏感选项的插件读取），最后使用各选项的默认值。这些值在本机填入 MCP server 和 exec 形式 hook 参数中的 `${user_config.KEY}`。远程 claude 通过 `--settings` 收到非敏感值，放在它为 `--plugin-dir` 插件指定的 id（`<name>@inline`）下，并自行将值填入插件的 skill 和 agent。
 
-`claude plugin …`（install、enable、marketplaces 等）使用远程机器的 Claude Code 操作本机存储：本机的暂存目录通过 SFTP 提供并挂载到 `/tmp/claudette-<run>.store`，作为它的 Claude Code 目录，其中 `plugins` 和 `settings.json` 指向 `~/.claude` 中的对应内容，它写入该目录的其他所有内容都会在结束时丢弃；命令在暂存目录的 `project` 中运行，该目录的 `.claude/settings.json` 和 `settings.local.json` 指向此项目的对应文件（用于 `--scope project` 和 `local`）。命令指定的本地目录（`marketplace add ./market`），以及存储已记录的本地市场，会以只读方式挂载在旁边。记录路径的文件（`installed_plugins.json`、`known_marketplaces.json`、设置文件）读取时使用挂载路径，写回时使用本机路径，因此最终存储与本地 claude 操作后的结果一致。远程机器上不会安装任何东西。
+`claude plugin …`（install、enable、marketplaces 等）使用远程机器的 Claude Code 操作本机存储。它的 Claude Code 目录是本机的一个暂存目录，通过 SFTP 提供并挂载到 `/tmp/claudette-<run>.store`：其中的 `plugins` 和 `settings.json` 指向 `~/.claude` 中的对应内容，它写入的其他内容会在结束时丢弃。命令在暂存目录的 `project` 中运行，该目录的 `.claude/settings.json` 和 `settings.local.json` 指向此项目的对应文件（用于 `--scope project` 和 `local`）。命令指定的本地目录（`marketplace add ./market`），以及存储已记录的本地市场，会以只读方式挂载在旁边。记录路径的文件（`installed_plugins.json`、`known_marketplaces.json`、设置文件）读取时使用挂载路径，写回时使用本机路径，因此最终的存储与本地 claude 操作后的结果一致。远程机器上不会安装任何东西。
 
 <a id="links-and-the-clipboard"></a>
 ## 链接和剪贴板
@@ -251,7 +253,7 @@ flowchart LR
 - **名称。** 会话以项目目录名或 `--name` 命名；`name [id]` 用来区分同名会话。ListAgents 显示每个会话的项目路径，以及工作、空闲或等待输入的状态。
 - **投递。** 消息发给目标会话自己的 claudette，再由它交给远程机器上的守护进程。claude 将辅助程序作为不提供 tool 的 MCP server（`claudette-inbox`）启动，因此它属于 claude 自己的进程；守护进程将消息传给它，再由它投递到 claude 的收件箱，位于本次运行的专用目录中（`CLAUDE_CODE_TMPDIR` 设为 `/tmp/claudette-<run>.inbox`，运行结束时移除）。claude 将自身进程投递的内容视为来自自身，因此即使会话跳过权限提示，消息也能送达。claude 仍会将它视为来自另一个会话，而不是你输入的内容：它不能批准任何操作，接收会话的权限仍然适用。消息会注明发送者及回复方式。
 - **`notify_when_idle`。** 目标会话在下次完成一轮或结束时发送一次通知；如果已经空闲，则立即发送。
-- **agent 团队保持关闭**：无论 tool 列表如何配置，其队友都会获得 Claude Code 的 SendMessage。claudette 会在远程环境和 `--settings` 中设置 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0`，它们的优先级高于你的设置。按名称继续已完成的 subagent 也不可用，因为该功能同样使用 Claude Code 的 SendMessage。
-- **拒绝后台会话**：`claude agents`、`attach`、`respawn`、`stop`、`kill`、`rm`、`logs` 和 `--bg` 会将会话放进远程机器上的 Claude Code 后台服务运行，该服务承载远程用户的所有后台会话：从 claudette 会话交给它的会话会脱离沙箱，而且会比本次运行的 socket 存活得更久。会话内的 `/bg`、空提示词时的 `←` 和“移至后台并退出”也会产生相同效果，因此 claudette 会在其中关闭 agent 视图（在 `--settings` 中设置 `disableAgentView`，在环境中设置 `CLAUDE_CODE_DISABLE_AGENT_VIEW`）。
+- **agent 团队保持关闭。** 无论 tool 列表如何配置，其队友都会获得 Claude Code 的 SendMessage。claudette 会在远程环境和 `--settings` 中设置 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0`，它们的优先级高于你的设置。按名称继续已完成的 subagent 也不可用，因为该功能同样使用 Claude Code 的 SendMessage。
+- **拒绝后台会话。** `claude agents`、`attach`、`respawn`、`stop`、`kill`、`rm`、`logs` 和 `--bg` 会将会话放进远程机器上的 Claude Code 后台服务运行，该服务承载远程用户的所有后台会话：从 claudette 会话交给它的会话会脱离沙箱，而且会比本次运行的 socket 存活得更久。会话内的 `/bg`、空提示词时的 `←` 和“移至后台并退出”也会产生相同效果，因此 claudette 会在其中关闭 agent 视图（在 `--settings` 中设置 `disableAgentView`，在环境中设置 `CLAUDE_CODE_DISABLE_AGENT_VIEW`）。
 
-远程机器本身的会话仍可向 claudette 会话发送消息：远程机器的注册表会列出它；不带发送者凭据的消息也会投递，除非接收会话跳过权限提示（此时消息会保留至获批；在无法显示批准界面的宿主或 `-p` 会话中，五分钟后丢弃）。
+远程机器本身的会话仍可向 claudette 会话发送消息，因为远程机器的注册表会列出它。不带发送者凭据的消息会立即投递，除非接收会话跳过权限提示。此时消息会等待批准；在无法显示批准界面的宿主或 `-p` 会话中，五分钟后丢弃。

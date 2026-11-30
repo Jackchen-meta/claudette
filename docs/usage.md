@@ -17,23 +17,22 @@ claude --resume <session-id>            # any session of the project
 If Claude Code isn't signed in on the remote machine, the first `claude` you run in a terminal shows
 its sign-in, and the remote machine keeps that login for every session after it.
 
-Sessions are stored on the local machine, in `~/.claude/projects`, as a local claude stores them. So
-`--continue` and `--resume` find every session of the project: the ones started from a terminal, the
-ones T3 Code or Paseo started, and the ones a local claude wrote before you switched.
+claudette keeps sessions where a local claude keeps them, in `~/.claude/projects` on the local
+machine. So `--continue` and `--resume` find every session of the project: the ones started from a
+terminal, the ones T3 Code or Paseo started, and the ones a local claude wrote before you switched.
 
-Claude Code's own commands, such as `claude auth` or `claude doctor`, run on the remote machine as
-they are. claudette's own commands start with `+`: `claude +doctor` checks ssh and the remote
-machine, `claude +update` installs the latest release, and `claude +help` lists claudette's own
-commands. In a terminal, claudette's own commands other than `+update` also say when a newer
-release is out. If `+` gets in your way, choose another `prefix` in the
-[settings](configuration.md#configure).
+Claude Code's own commands, such as `claude auth` or `claude doctor`, run unchanged on the remote
+machine. claudette's own commands start with `+`. `claude +doctor` checks ssh and the remote
+machine, `claude +update` installs the latest release, and `claude +help` lists these commands. In
+a terminal, all of them except `+update` also tell you when a newer release is out. If `+` gets in
+your way, choose another `prefix` in the [settings](configuration.md#configure).
 
 To run claudette from T3 Code, Paseo, magpie or an Agent SDK program, see [hosts](hosts.md).
 
 ## MCP servers
 
-MCP servers are set up on the local machine with `claude mcp`, which writes the same files a local claude
-writes: `~/.claude.json` for user and local scope, the project's `.mcp.json` for project scope.
+Set up MCP servers with `claude mcp` on the local machine. It writes the same files a local claude
+writes: `~/.claude.json` for user and local scope, and the project's `.mcp.json` for project scope.
 These servers run on the local machine, so a server on its `localhost` works too.
 
 ```sh
@@ -50,11 +49,11 @@ the remote machine's network or files:
 claude mcp add --remote --transport http docs https://example.com/mcp -H 'Authorization: Bearer …'
 ```
 
-`claude mcp list` and `claude mcp get` check each server as Claude Code does, a remote server from
-the remote machine. `claude mcp add-json`, `claude mcp add-from-claude-desktop` (the local machine's
-Claude Desktop) and `claude mcp reset-project-choices` work too. `${VAR}` in a server's settings is
-filled in from the local machine's environment, for remote servers as well. A server's
-`headersHelper` runs on the local machine.
+`claude mcp list` and `claude mcp get` check each server the way Claude Code does, and check remote
+servers from the remote machine. `claude mcp add-json`, `claude mcp add-from-claude-desktop` (the
+local machine's Claude Desktop) and `claude mcp reset-project-choices` work too. `${VAR}` in a
+server's settings is filled in from the local machine's environment, for remote servers as well,
+and a server's `headersHelper` runs on the local machine.
 
 A project's `.mcp.json` servers start once you approve them. claudette shows no approval prompt:
 `claude mcp add --scope project` approves the server it adds, and you approve others with
@@ -78,10 +77,10 @@ When a program on the remote machine opens a link, such as Claude Code signing i
 added with `--remote`, claudette can open it on the local machine. `claude +setup` asks where (the
 [`browser`](configuration.md#configure) setting):
 
-- In claudette's managed browser, the recommended choice: a separate browser built on Firefox
-  that goes online through the remote machine. For each remote machine it shows websites a made-up
-  everyday computer of its own, so they see the remote machine's address and an ordinary person
-  there, and can't easily connect the visit to you.
+- In claudette's managed browser, the recommended choice: a separate browser that claudette manages
+  and that goes online through the remote machine. Websites see an everyday computer with a
+  fingerprint of its own for each remote machine, so they can't easily link the visit to you or
+  tell it apart from other visitors at the remote machine's address.
 - In the installed browser: your default browser, in a profile of its own for each remote machine,
   that also goes online through the remote machine, WebRTC included. Websites see the remote
   machine's address, but the browser is your own, so they may recognize you. It works with browsers
@@ -100,7 +99,7 @@ same made-up computer. Websites see a language and time zone that match where th
 connection comes out, and the local machine's operating system.
 
 A window of either browser stays connected to the remote machine while any session that opened a
-link there is running. If a window can't be held to that connection, it never gets the link, and
+link there is running. If a window can't be kept on that connection, it never gets the link, and
 the program that opened the link gets an error saying why. Both browsers need the remote machine's
 sshd to allow TCP forwarding, which it does by default. [viahost](https://github.com/oshinop/viahost)
 describes how they work.

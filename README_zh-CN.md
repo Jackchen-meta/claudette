@@ -11,22 +11,22 @@
 </p>
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
-可直接替代 `claude`：通过 ssh 在另一台机器上运行 Claude Code，其工具则在本地机器上运行。文件、构建和 git 都留在本地机器上，登录状态则保留在远程机器上。
+可直接替代 `claude`：通过 ssh 在另一台机器上运行 Claude Code，它的工具则在这台机器上工作。文件、构建和 git 都留在本地机器上，登录信息保存在远程机器上。
 
 <a id="what-you-get"></a>
 ## 你能获得什么
 
-- 无需改动：任何启动 Claude Code 的程序都能原样启动 claudette；设置、权限规则、hook、skill、插件和 MCP 服务器都会像在本地运行时一样生效。
-- 减轻本地机器的负载：Claude Code 本身在远程机器上运行，因此配置不高的本地机器也能同时运行多个 agent，无需在本地机器上安装或登录 Claude Code。
-- 本地机器不发送遥测数据：claudette 不发送任何遥测数据，Claude Code 自身的遥测数据也来自远程机器。
-- 本地机器休眠或网络中断后，会话仍能继续保留。
+- 任何启动 Claude Code 的程序都能原样启动 claudette，你的设置、权限规则、hook、skill、插件和 MCP 服务器也都像在本地一样生效。
+- Claude Code 本身在远程机器上运行，所以配置一般的本地机器也能同时跑多个 agent，本机不必安装或登录 Claude Code。
+- claudette 不发送遥测数据，Claude Code 自己的遥测从远程机器发出。
+- 本地机器休眠或断网后，会话依然保留。
 
 <a id="use-cases"></a>
 ## 使用场景
 
-- [T3 Code](https://github.com/pingdotgg/t3code) 和 [Paseo](https://paseo.sh) 会同时运行多个 Claude 线程；使用 claudette 后，它们都在家中的 Mac mini 上运行，而不是在本地机器上运行（配置方法：[T3 Code](docs/zh-CN/hosts.md#t3-code)、[Paseo](docs/zh-CN/hosts.md#paseo)）。
+- [T3 Code](https://github.com/pingdotgg/t3code) 和 [Paseo](https://paseo.sh) 会同时运行多个 Claude 线程；用了 claudette，这些线程都在家里的 Mac mini 上运行（配置方法：[T3 Code](docs/zh-CN/hosts.md#t3-code)、[Paseo](docs/zh-CN/hosts.md#paseo)）。
 - [magpie](https://usemagpie.ai) 将 Claude 订阅提供给 Codex、OpenCode 和其他 agent 使用；使用 claudette 后，远程机器上已登录的订阅就能供本地机器上的 agent 使用（[配置方法](docs/zh-CN/hosts.md#magpie)）。
-- 支持 [ACP](https://agentclientprotocol.com) 的客户端，例如 Zed、JetBrains AI Assistant、[Toad](https://github.com/batrachianai/toad) 和 [acpc](https://github.com/AkaraChen/acpc)，通过 [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) 适配器运行 Claude；在适配器后接入 claudette 后，Claude 就会在远程机器上运行，并处理本地机器上的文件（[配置方法](docs/zh-CN/hosts.md#acp-clients)）。
+- 支持 [ACP](https://agentclientprotocol.com) 的客户端，例如 Zed、JetBrains AI Assistant、[Toad](https://github.com/batrachianai/toad) 和 [acpc](https://github.com/AkaraChen/acpc)，通过 [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) 适配器运行 Claude；在适配器后面接上 claudette，Claude 就在远程机器上运行，处理的是本地机器上的文件（[配置方法](docs/zh-CN/hosts.md#acp-clients)）。
 
 <a id="set-up"></a>
 ## 安装配置
@@ -42,21 +42,21 @@ ln -s "$(command -v claudette)" ~/bin/claude    # 此目录需在 PATH 中，且
 <a id="use"></a>
 ## 使用
 
-像往常一样运行 `claude` 即可。[使用说明](docs/zh-CN/usage.md)介绍了 claudette 特有的用法和注意事项；[宿主（host）](docs/zh-CN/hosts.md)介绍了如何让 T3 Code、Paseo、ACP 客户端或 Agent SDK 程序使用它。
+像往常一样运行 `claude` 即可。[使用说明](docs/zh-CN/usage.md)介绍 claudette 特有的用法和注意事项。[宿主（host）](docs/zh-CN/hosts.md)介绍如何让 T3 Code、Paseo、ACP 客户端或 Agent SDK 程序使用它。
 
 <a id="development"></a>
 ## 开发
 
-构建、测试和发布方法见[测试](docs/zh-CN/testing.md#development)。
+[测试](docs/zh-CN/testing.md#development)一文介绍如何构建、测试和发布 claudette。
 
 <a id="contributing"></a>
 ## 参与贡献
 
 欢迎在 [GitHub](https://github.com/oshinop/claudette) 上提交 issue 和 pull request。
 
-- **报告缺陷**：请附上 `claudette +doctor` 的输出、两台机器的操作系统，以及启动 claudette 的宿主（如有，例如 T3 Code、Paseo、ACP 客户端）。`log` 设置（参见[配置](docs/zh-CN/configuration.md#configure)）会记录 claudette 与 claude 之间的每条消息，以及远程 claude 请求的每个文件，其中包含提示词和文件内容，因此请只分享相关部分。
-- **宿主与客户端**：报告[宿主列表](docs/zh-CN/hosts.md)中的某个宿主能否正常工作，并附上版本号和尝试过的操作，与贡献代码同样有帮助。
-- **Pull request**：变更需要通过的检查和需要更新的文档见[开发](docs/zh-CN/testing.md#development)。
+报告缺陷时，请附上 `claudette +doctor` 的输出、两台机器的操作系统，以及启动 claudette 的程序（如有，例如 T3 Code、Paseo、ACP 客户端）。`log` 设置（参见[配置](docs/zh-CN/configuration.md#configure)）会记录 claudette 与 claude 之间的每条消息，以及远程 claude 请求的每个文件。日志里有提示词和文件内容，请只分享相关部分。
+
+告诉我们[宿主列表](docs/zh-CN/hosts.md)中的某个宿主能否正常工作，附上版本号和你尝试过的操作，与贡献代码一样有帮助。Pull request 需要通过的检查和要更新的文档列在[开发](docs/zh-CN/testing.md#development)中。
 
 <a id="acknowledgements"></a>
 ## 致谢

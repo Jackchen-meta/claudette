@@ -9,8 +9,8 @@ the remote machine whatever it can:
 
 - **The near end of each mount** (see [design](design.md#the-near-end-of-a-mount)). What claude reads
   first from a mount comes with the run, answered from the local machine's own server, so the mounts
-  come up and claude starts without a round trip. Lookups and listings are cached for 10 s, and
-  absent names are answered from complete listings. Transcripts are written behind: claude's opens,
+  come up and claude starts without a round trip. The near end keeps lookups and listings for 10 s
+  and answers absent names from complete listings. It writes transcripts behind, so claude's opens,
   writes and reads of its own transcript never wait on the local machine.
 - **Everything the run needs arrives first.** The session's settings, appended prompt, MCP
   configuration, the local tools' list and the mounts' warm starts are sent as soon as the
@@ -31,7 +31,7 @@ the local machine to confirm the transcript's last writes.
 
 ## Measured
 
-These were measured on one machine: claudette on macOS ran against the playground container
+All figures come from one machine: claudette on macOS against the playground container
 (`tests/docker/playground.yaml`) over ssh on 127.0.0.1, with Claude Code talking to the mock API
 with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and a clean home folder. Each figure is the median
 of five to seven runs. "Plain claude" runs the same Claude Code on the container over the same
@@ -50,14 +50,14 @@ shared ssh connection, without claudette.
 Claude Code's own background traffic costs more than claudette does. On a machine with internet
 access, plain `claude -p hi` takes about 1.1 s with it and 0.18 s without; telemetry is most of it
 (`DISABLE_TELEMETRY=1` alone brings it to 0.5 s). claudette passes Claude Code's variables to the
-remote claude, so `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` set on the local machine applies to every
-session.
+remote claude, so `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` set on the local machine applies to
+every session.
 
 ### On a slow link: 500 ms round trip, 10 Mbit/s
 
-The same setup with every byte to the remote machine held 250 ms each way and the link limited to
-10 Mbit/s (an ssh `ProxyCommand` relay), medians of three to five runs. Opening a command over the
-shared connection and seeing it exit takes two round trips, 1.04 s.
+This uses the same setup, with every byte to the remote machine held 250 ms each way and the link
+limited to 10 Mbit/s by an ssh `ProxyCommand` relay. Each figure is the median of three to five
+runs. Opening a command over the shared connection and seeing it exit takes two round trips, 1.04 s.
 
 | | Plain claude | claudette |
 |---|---|---|

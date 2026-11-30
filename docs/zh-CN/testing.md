@@ -11,7 +11,7 @@ scripts/test.sh
 
 - `remote` 运行 sshd、sshfs、bubblewrap 和真正的 Claude Code CLI，后者与 `mockapi` 通信。
 - `mockapi` 是可通过脚本编排的 Anthropic Messages API（`tests/mock-api/server.ts`）。测试注册一段对话，由工具调用和随后的文本组成，文本可以引用上一次工具调用的结果；测试会检查 claude 发出的每个请求，包括工具列表和系统提示词。
-- `local` 包含从本 crate 构建的 claudette，以及测试所需的 Bun、Agent SDK、ssh 和 git。Agent SDK 自带的 `claude` 被排除在外，只要存在任何 `claude` 二进制文件，镜像构建就会失败，因此每次工具调用都必须在这里运行。这里也没有 ripgrep：Grep 是内置的。
+- `local` 包含从本 crate 构建的 claudette，以及测试所需的 Bun、Agent SDK、ssh 和 git。镜像中不包含 Agent SDK 自带的 `claude`，只要出现任何 `claude` 二进制文件，镜像就会构建失败，因此每次工具调用都必须在这里运行。这里也没有 ripgrep：Grep 是内置的。
 - `t3` 和 `paseo` 是装有真正的 T3 Code 服务器（0.1.7）或 Paseo 守护进程（0.15.3）的本地机器环境，通过各自的命令行客户端驱动。
 
 | 测试套件 | 覆盖内容 |
@@ -45,7 +45,7 @@ cd ~/some/project && claudette -p "hi"
 
 `env` 输出 `CLAUDETTE_HOST`、`CLAUDETTE_SSH`，以及它构建的 `claudette` 的别名；`env mock` 还会添加让 Claude Code 使用 mock API 的变量。使用 mock 时，`scenario <id> '<steps>'` 可为包含 `[[scenario:<id>]]` 的提示词编排回复：每一步是一次工具调用（`{"tool": "Bash", "input": {…}}`）或一段文本，文本可以引用 `{{last_tool_result}}`。`ssh` 打开容器内的 shell，`down` 停止容器（`down -v` 还会删除登录信息和 ssh 密钥）。
 
-`scripts/bench-sessions.py [counts…]` 会针对 playground 的 mock API 同时运行指定数量的 `-p` 会话（默认 1、2、4、8 个），每个会话使用独立的项目，执行一次 Read 和一次持续 3 秒的 Bash 调用，然后输出表格：每个会话的耗时，以及两台机器上的内存峰值，其中 Claude Code 自身的进程与 claudette 的进程分开统计。
+`scripts/bench-sessions.py [counts…]` 会针对 playground 的 mock API 同时运行指定数量的 `-p` 会话（默认 1、2、4、8 个），每个会话使用独立的项目，执行一次 Read 和一次持续 3 秒的 Bash 调用。它会输出每个会话的耗时和两台机器上的内存峰值，Claude Code 自身的进程与 claudette 的进程分开统计。
 
 <a id="development"></a>
 ## 开发
@@ -61,4 +61,4 @@ scripts/test.sh      # 在容器中运行端到端测试（需要 Docker）
 
 CI 会在 Linux 和 macOS 上运行单元测试，构建四种平台的产物，测试安装程序，并运行端到端测试。推送与 `Cargo.toml` 中版本号一致的标签（如 `v0.1.0`），就会发布包含构建产物及其 `SHA256SUMS` 的发行版，供安装脚本下载。
 
-Pull request 应通过 `cargo test` 和 `scripts/test.sh`。行为变更应附带能捕获该行为被破坏的测试：单元测试放在代码旁，`tests/e2e` 中的端到端测试则在容器内驱动真实的 Claude Code。请更新因变更而过时的文档，包括上面的覆盖范围表，以及 `docs/zh-CN` 中对应的中文版（README 对应 `README_zh-CN.md`）。请遵循所修改文件的风格。
+Pull request 必须通过 `cargo test` 和 `scripts/test.sh`。行为变更应附带能捕获该行为被破坏的测试：单元测试放在代码旁，`tests/e2e` 中的端到端测试则在容器内驱动真实的 Claude Code。请更新因变更而过时的文档，包括上面的覆盖范围表，以及 `docs/zh-CN` 中对应的中文版（README 对应 `README_zh-CN.md`）。请遵循所修改文件的风格。

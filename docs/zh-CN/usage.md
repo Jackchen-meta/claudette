@@ -17,16 +17,16 @@ claude --resume <session-id>            # 项目的任意会话
 
 如果远程机器上的 Claude Code 尚未登录，你第一次在终端中运行 `claude` 时会显示它的登录流程，远程机器会为之后的所有会话保留这次登录。
 
-会话保存在本地机器的 `~/.claude/projects` 中，与本地 claude 的存储方式相同。因此，`--continue` 和 `--resume` 能找到项目的所有会话：从终端启动的会话、T3 Code 或 Paseo 启动的会话，以及切换前由本地 claude 写入的会话。
+claudette 把会话保存在本地 claude 保存会话的位置，即本地机器的 `~/.claude/projects`。因此 `--continue` 和 `--resume` 能找到项目的所有会话：从终端启动的、T3 Code 或 Paseo 启动的，以及切换前本地 claude 写下的。
 
-Claude Code 自带的命令，例如 `claude auth` 或 `claude doctor`，会原样在远程机器上运行。claudette 自带的命令以 `+` 开头：`claude +doctor` 检查 ssh 和远程机器，`claude +update` 安装最新发行版，`claude +help` 列出 claudette 自身的命令。在终端中，除 `+update` 外的 claudette 自身命令还会提示是否有新发行版。如果 `+` 妨碍了你的使用，可以在[设置](configuration.md#configure)中选择其他 `prefix`。
+Claude Code 自带的命令，例如 `claude auth` 或 `claude doctor`，会原样在远程机器上运行。claudette 自己的命令以 `+` 开头：`claude +doctor` 检查 ssh 和远程机器，`claude +update` 安装最新发行版，`claude +help` 列出这些命令。在终端中，除 `+update` 外，这些命令都会在有新发行版时提醒你。如果 `+` 妨碍了你，可以在[设置](configuration.md#configure)中换一个 `prefix`。
 
 要从 T3 Code、Paseo、magpie 或 Agent SDK 程序运行 claudette，请参阅[宿主（host）](hosts.md)。
 
 <a id="mcp-servers"></a>
 ## MCP 服务器
 
-使用 `claude mcp` 在本地机器上配置 MCP 服务器，写入的文件与本地 claude 相同：用户作用域和本地作用域使用 `~/.claude.json`，项目作用域使用项目中的 `.mcp.json`。这些服务器在本地机器上运行，因此本地机器 `localhost` 上的服务器也能使用。
+在本地机器上用 `claude mcp` 配置 MCP 服务器。它写入的文件与本地 claude 相同：用户作用域和本地作用域写入 `~/.claude.json`，项目作用域写入项目中的 `.mcp.json`。这些服务器在本地机器上运行，所以本地机器 `localhost` 上的服务器也能用。
 
 ```sh
 claude mcp add --scope user fs -- npx @modelcontextprotocol/server-filesystem .
@@ -41,7 +41,7 @@ claude mcp remove fs
 claude mcp add --remote --transport http docs https://example.com/mcp -H 'Authorization: Bearer …'
 ```
 
-`claude mcp list` 和 `claude mcp get` 会像 Claude Code 一样检查每个服务器，远程服务器从远程机器上检查。`claude mcp add-json`、`claude mcp add-from-claude-desktop`（本地机器上的 Claude Desktop）和 `claude mcp reset-project-choices` 也可使用。服务器设置中的 `${VAR}` 会从本地机器的环境中填入，远程服务器也不例外。服务器的 `headersHelper` 在本地机器上运行。
+`claude mcp list` 和 `claude mcp get` 按 Claude Code 的方式检查每个服务器，远程服务器则从远程机器上检查。`claude mcp add-json`、`claude mcp add-from-claude-desktop`（本地机器上的 Claude Desktop）和 `claude mcp reset-project-choices` 也能用。服务器设置中的 `${VAR}` 从本地机器的环境中取值，远程服务器也一样；服务器的 `headersHelper` 在本地机器上运行。
 
 项目 `.mcp.json` 中的服务器会在你批准后启动。claudette 不会显示批准提示：`claude mcp add --scope project` 会批准它添加的服务器，其他服务器需要在 `.claude/settings.local.json` 的 `"enabledMcpjsonServers"` 中批准。
 
@@ -57,7 +57,7 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 
 远程机器上的程序打开链接时（例如 Claude Code 登录用 `--remote` 添加的服务器），claudette 可以在本地机器上打开它。`claude +setup` 会问你在哪里打开（即 [`browser`](configuration.md#configure) 设置）：
 
-- 在 claudette 的托管浏览器中打开，这是推荐的选择：一个基于 Firefox 的单独浏览器，经由远程机器联网。它为每台远程机器向网站呈现一台虚构的普通电脑，网站看到的是远程机器的地址和那里的一个普通人，很难把这次访问和你联系起来。
+- 在 claudette 的托管浏览器中打开，这是推荐的选择：一个由 claudette 管理、经由远程机器联网的单独浏览器。网站看到的是每台远程机器各自的一台普通电脑，带有它自己的指纹，因此很难把这次访问和你联系起来，也很难把它和远程机器地址上的其他访客区分开。
 - 在已安装的浏览器中打开：你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网，WebRTC 也不例外。网站看到的是远程机器的地址，但浏览器是你自己的，可能认出你。支持基于 Chromium 的浏览器（Chrome、Brave、Edge 等）和 Firefox；Safari 或其他浏览器则什么也不打开。
 - 不在本地机器上打开：远程机器上的程序照常显示它们的链接。
 
@@ -65,7 +65,7 @@ claude mcp add --remote --transport http docs https://example.com/mcp -H 'Author
 
 托管浏览器是 [Camoufox](https://github.com/daijro/camoufox)。`+setup` 会下载它（macOS 上约 160 MB，Linux 上约 540 MB），放在 `~/.config/claudette/browser` 中。新版 claudette 可能需要更新的版本；`+doctor` 会提示，`+setup` 或 `+update` 会下载。每台远程机器使用单独的浏览器配置文件，不带你平时浏览器的 Cookie 或扩展，并始终使用同一台虚构电脑。网站看到的语言和时区与远程机器连接出口所在地一致，操作系统则是本地机器的操作系统。
 
-只要还有在该远程机器上打开过链接的会话在运行，两种浏览器的窗口都与远程机器保持连接。如果无法保证窗口经由远程机器联网，它就拿不到链接，打开链接的程序会收到说明原因的错误。两种浏览器都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
+只要还有在该远程机器上打开过链接的会话在运行，两种浏览器的窗口都与远程机器保持连接。如果窗口无法保持在这条连接上，它就拿不到链接，打开链接的程序会收到说明原因的错误。两种浏览器都需要远程机器的 sshd 允许 TCP 转发（默认允许）。具体原理见 [viahost](https://github.com/oshinop/viahost)。
 
 远程机器上的 `pbcopy` 和 `pbpaste` 使用本地机器的剪贴板（在 Linux 上通过 wl-clipboard、xclip 或 xsel）。
 

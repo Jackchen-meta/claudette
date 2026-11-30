@@ -6,15 +6,16 @@ English · [简体中文](zh-CN/testing.md)
 scripts/test.sh
 ```
 
-Everything runs in containers (`tests/docker/compose.yaml`) on an internal network without internet access.
-The end-to-end suites are their own Bun package in `tests/`, which the local machine image installs at `/app`:
+Everything runs in containers (`tests/docker/compose.yaml`) on an internal network without internet
+access. The end-to-end suites are their own Bun package in `tests/`, which the local machine image
+installs at `/app`:
 
 - `remote` runs sshd, sshfs, bubblewrap and the real Claude Code CLI, which talks to `mockapi`.
 - `mockapi` is a scripted Anthropic Messages API (`tests/mock-api/server.ts`). Tests register a
   conversation, made of tool calls and then text that can quote the last tool result, and check every
   request claude made, including its tool list and system prompt.
 - `local` holds claudette, built from this crate, plus Bun, the Agent SDK, ssh and git for the
-  tests. The Agent SDK's bundled `claude` is left out, and the image build fails if any `claude`
+  tests. The image leaves out the Agent SDK's bundled `claude` and fails to build if any `claude`
   binary is present, so every tool call has to run here. There is no ripgrep either: Grep is built in.
 - `t3` and `paseo` are the local machine with the real T3 Code server (0.1.7) or Paseo daemon (0.15.3),
   driven through their command-line clients.
@@ -36,9 +37,9 @@ Not covered yet:
 - A macOS remote in a whole session. Its `sandbox-exec` profile has been checked on its own (the
   Keychain login, Claude Code's files, the closed home folder), but sshfs on macOS (macFUSE or FUSE-T)
   hasn't been run.
-- `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which Claude Code doesn't document, is what keeps the login shared
-  with the run's own Claude Code folder. It is checked on Linux with 2.1.319; on macOS its effect is
-  read from Claude Code's code, not tested.
+- `CLAUDE_SECURESTORAGE_CONFIG_DIR`, which Claude Code doesn't document, is what keeps the login
+  shared with the run's own Claude Code folder. It is checked on Linux with 2.1.319; on macOS its
+  effect is read from Claude Code's code, not tested.
 
 ## Playground
 
@@ -62,9 +63,9 @@ scripts its replies for prompts that contain `[[scenario:<id>]]`: each step is a
 shell in the container, and `down` stops it (`down -v` also deletes the login and the ssh key).
 
 `scripts/bench-sessions.py [counts…]` runs that many `-p` sessions at once against the playground's
-mock API (1, 2, 4 and 8 by default), each on its own project with a Read and a Bash call that lasts 3
-seconds, and prints a table of each session's time and the peak memory on both machines, Claude
-Code's own processes counted apart from claudette's.
+mock API (1, 2, 4 and 8 by default), each on its own project with a Read and a Bash call that lasts
+3 seconds. It prints each session's time and the peak memory on both machines, counting Claude
+Code's own processes apart from claudette's.
 
 ## Development
 
@@ -82,7 +83,7 @@ CI runs the unit tests on Linux and macOS, builds the four platforms, tests the 
 the end-to-end tests. Pushing a tag that matches `Cargo.toml`'s version, such as `v0.1.0`, publishes
 a release with the builds and their `SHA256SUMS`, which the install script downloads.
 
-A pull request passes `cargo test` and `scripts/test.sh`. A change in behavior comes with a test
+A pull request must pass `cargo test` and `scripts/test.sh`. A change in behavior comes with a test
 that would catch it breaking: unit tests sit beside the code, and end-to-end tests in `tests/e2e`
 drive the real Claude Code in containers. Update the docs the change makes stale, including the
 coverage table above, and their Chinese versions in `docs/zh-CN` (`README_zh-CN.md` for the README).

@@ -16,7 +16,7 @@
 
 以上各项 claudette 都不会安装。会话发现缺少某一项时会停止并指出缺少什么，`claudette +doctor` 会说明缺少的每一项的用途。首次使用时，claudette 会将自身复制到远程机器的 `~/.claudette/bin`（参见[设计](design.md#the-helper)）。
 
-本地机器需要能连接远程机器的 ssh。只有从终端启动的运行的首次连接，ssh 才可以要求输入，因此密码登录只在这种情况下可用。每次重连以及不带终端的运行（[宿主](hosts.md)、脚本、守护进程）都会加上 `BatchMode=yes`，ssh 需要输入时会立即失败。密钥、用户和端口写在 `~/.ssh/config` 中，有口令的密钥应交给 agent 管理。在终端中运行一次 `ssh mini` 以接受主机密钥，然后用 `ssh -o BatchMode=yes mini true` 检查。
+本地机器需要能连接远程机器的 ssh。密钥、用户和端口写在 `~/.ssh/config` 中，有口令的密钥交给 agent 管理。只有从终端启动的运行在首次连接时，ssh 才可以要求输入，所以密码登录只在这种情况下可用。每次重连，以及不带终端的运行（[宿主](hosts.md)、脚本、守护进程），都会加上 `BatchMode=yes`，ssh 一要求输入就立即失败。在终端中运行一次 `ssh mini` 接受主机密钥，然后用 `ssh -o BatchMode=yes mini true` 检查。
 
 <a id="install"></a>
 ## 安装
@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/oshinop/claudette/main/scripts/inst
 
 脚本会从最新的 GitHub 发行版下载所有平台的构建产物，用该发行版的 `SHA256SUMS` 校验，将它们放入 `~/.local/share/claudette`，并将 `~/.local/bin/claudette` 链接到本地机器的构建产物。claudette 会从自身所在目录复制远程机器所需的构建产物，因此本地 Mac 连接 Linux 机器时，会使用该目录中的 `claudette-linux-arm64` 或 `-x64`。`CLAUDETTE_VERSION` 用于选择发行版（`v0.1.0`），`CLAUDETTE_DOWNLOAD_URL` 指定存放某个发行版文件的镜像地址，`CLAUDETTE_BIN_DIR` 和 `CLAUDETTE_LIB_DIR` 用于更改目录。
 
-通过变量提供的任何[设置](#configure)，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`，都会写入新建的 `~/.config/claudette/config.toml`；已有的配置文件保持不变。变量应放在管道之后的 `sh` 上：如果放在 `curl` 上，脚本就收不到它们。在终端中，脚本随后会询问尚未回答的[设置](#configure)问题。
+如果 `~/.config/claudette/config.toml` 还不存在，脚本会把你通过变量提供的每项[设置](#configure)（例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`）写进去；已有的文件保持不变。变量要放在管道之后的 `sh` 上，放在 `curl` 上的变量传不到脚本。在终端中，脚本随后会询问尚未回答的[设置](#configure)问题。
 
 <a id="update"></a>
 ### 更新
@@ -60,7 +60,7 @@ ln -s ~/.local/bin/claudette ~/bin/claude
 <a id="configure"></a>
 ## 配置
 
-设置保存在 `~/.config/claudette/config.toml` 中。`claudette +setup` 会询问需要选择的设置，即远程机器，以及它的链接在哪里打开，以你当前的回答作为默认值，并把回答写入该文件，文件的其余内容保持不变。只有 `host` 是必填项：
+设置保存在 `~/.config/claudette/config.toml` 中。`claudette +setup` 会询问需要你选择的两项：远程机器，以及它的链接在哪里打开。它以你当前的回答作为默认值，只改动文件中的这两项。只有 `host` 是必填项：
 
 ```toml
 host = "mini"                                  # 远程机器的地址
@@ -73,12 +73,12 @@ host = "mini"                                  # 远程机器的地址
 # prefix = "::"
 ```
 
-然后运行 `claudette +doctor`。每项设置也可以通过 `CLAUDETTE_` 变量指定，键名大写，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`；变量优先于配置文件，适用于单个 shell，或 T3 Code 等[宿主](hosts.md)中的某个提供程序。变量接受相同的值，以字符串形式表示：`ssh` 的各项用空格分隔，`forward_env` 的各项用逗号分隔，`forward_claude_env` 则用 `1` 或 `0`。claudette 会拒绝文件中它不认识的键。claudette 自身的命令和消息跟随系统语言（`LC_ALL`、`LC_MESSAGES` 或 `LANG`），有英文和简体中文两种。
+然后运行 `claudette +doctor`。每项设置也可以来自以 `CLAUDETTE_` 开头、键名大写的变量，例如 `CLAUDETTE_HOST` 或 `CLAUDETTE_DETACH_TIMEOUT`。变量优先于配置文件，适合只在某个 shell 中使用，或用于 T3 Code 等[宿主](hosts.md)中的某个提供程序。变量以字符串形式接受相同的值：`ssh` 的各项用空格分隔，`forward_env` 的各项用逗号分隔，`forward_claude_env` 用 `1` 或 `0`。claudette 会拒绝文件中它不认识的键。它自己的命令和消息跟随系统语言（`LC_ALL`、`LC_MESSAGES` 或 `LANG`），有英文和简体中文两种。
 
 | 设置 | 含义 |
 |---|---|
-| `host` | 远程机器，格式与 ssh 接受的相同：`~/.ssh/config` 中的别名、`user@host`，或 `ssh://user@host:port` URL。URL 不携带密钥或其他选项；这些应放在 `~/.ssh/config` 或 `ssh` 设置中。 |
-| `browser` | 远程机器的链接在哪里打开（参见[链接](usage.md#links-and-the-clipboard)）：`"managed"`，claudette 的托管浏览器，经由远程机器联网，并为每台远程机器向网站呈现一台虚构的电脑；`"installed"`，你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网；或 `"none"`，交给远程机器处理，不设置时也是如此。选择托管浏览器时，`claudette +setup` 会下载它；如果手动设置为 `"managed"`，也要运行一次 `+setup`。 |
+| `host` | 远程机器的地址：主机名或 IP 地址、`user@host`、`ssh://user@host:port` URL，或 `~/.ssh/config` 中的别名。URL 不携带密钥或其他选项；这些应放在 `~/.ssh/config` 或 `ssh` 设置中。 |
+| `browser` | 远程机器的链接在哪里打开（参见[链接](usage.md#links-and-the-clipboard)）：`"managed"`，claudette 的托管浏览器，经由远程机器联网，为每台远程机器向网站呈现一台有自己指纹的普通电脑；`"installed"`，你的默认浏览器，每台远程机器各用一个单独的浏览器配置文件（profile），同样经由远程机器联网；或 `"none"`，把链接交给远程机器处理，不设置时也是如此。选择托管浏览器时，`claudette +setup` 会下载它；如果手动设置为 `"managed"`，也要运行一次 `+setup`。 |
 | `ssh` | ssh 命令及选项，可以是列表或字符串。默认情况下，会话共享一个连接，保留 10 分钟（`ControlMaster`）；设置此项后，每个会话各自建立连接。这些选项排在 claudette 的选项之前，且 ssh 采用遇到的第一个值，因此这里的 `-o BatchMode=no` 会覆盖 claudette 的设置；`~/.ssh/config` 中的 `BatchMode` 行则不会。 |
 | `detach_timeout` | 远程机器等待本地机器重连的时长，超过后会停止远程 claude：可以是秒数，或 `"90s"`、`"30m"`、`"12h"`（默认 `"12h"`）。 |
 | `remote_claude` | 远程机器上的 claude 命令（默认 `claude`；其 PATH 包含 `~/.local/bin`）。 |

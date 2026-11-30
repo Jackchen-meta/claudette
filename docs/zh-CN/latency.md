@@ -5,7 +5,7 @@
 
 会话启动时，需要进行 ssh 交互、建立挂载（项目、项目的会话文件夹、用户内容和插件，以及 Claude Code 文件夹），然后启动 claude 本身。在慢速连接上，claude 等待的每个请求都需要与本地机器往返一次，而且这些请求串行执行。因此 claudette 尽量在远程机器上直接回应：
 
-- **每个挂载的近端（near end）**（参见[设计](design.md#the-near-end-of-a-mount)）。claude 最先从挂载中读取的内容会随本次运行一起发送，由本地机器自身的服务器提供，因此建立挂载和启动 claude 都不需要往返。查找结果和目录列表缓存 10 s；对于不存在的名称，直接根据完整目录列表返回结果。会话记录（transcript）采用后写（write-behind）：claude 打开、写入和读取自身会话记录时，都不等待本地机器。
+- **每个挂载的近端（near end）**（参见[设计](design.md#the-near-end-of-a-mount)）。claude 最先从挂载中读取的内容会随本次运行一起发送，由本地机器自身的服务器提供，因此建立挂载和启动 claude 都不需要往返。近端把查找结果和目录列表保留 10 s，并根据完整目录列表直接回答名称不存在的请求。它以后写（write-behind）方式写会话记录（transcript），所以 claude 打开、写入和读取自己的会话记录时都不等待本地机器。
 - **运行所需的一切最先到达。** 会话的设置、追加的提示词、MCP 配置、本地工具列表和挂载的预热（warm start）数据，在连接打开后立即发送，早于 claude 启动。
 - **在远程机器上回应握手。** 本地工具的 MCP 握手（`initialize`、`tools/list`、`server/discover` 探测）和 claudette 的状态 hook 都在那里回应，Bash 调用的权限判定也是如此（仅依据会话的 Bash 规则）。
 - **共享 ssh 连接。** 会话在同一条共享连接（`ControlMaster`，保留 10 分钟）上打开各自的通道；会话承载的所有内容都经由辅助程序（helper）通过该通道传输。
@@ -16,7 +16,7 @@
 <a id="measured"></a>
 ## 实测
 
-在一台机器上测量：claudette 运行于 macOS，通过 127.0.0.1 上的 ssh 连接 playground 容器（`tests/docker/playground.yaml`）；Claude Code 连接 mock API，并设置 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`；使用干净的主目录，取五至七次运行的中位数。“原生 claude”指通过同一条共享 ssh 连接，在容器中运行相同的 Claude Code，但不使用 claudette。
+所有数据都在同一台机器上测得：claudette 运行于 macOS，通过 127.0.0.1 上的 ssh 连接 playground 容器（`tests/docker/playground.yaml`）；Claude Code 连接 mock API，并设置 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`；使用干净的主目录。每个数字取五至七次运行的中位数。“原生 claude”指通过同一条共享 ssh 连接，在容器中运行相同的 Claude Code，但不使用 claudette。
 
 | | 原生 claude | claudette |
 |---|---|---|
@@ -33,7 +33,7 @@ Claude Code 自身的后台流量比 claudette 带来的开销更大。在可访
 <a id="on-a-slow-link-500-ms-round-trip-10-mbits"></a>
 ### 慢速连接：往返 500 ms，10 Mbit/s
 
-使用相同配置，但将发往远程机器的每个字节在两个方向上各延迟 250 ms，并将连接限速为 10 Mbit/s（通过 ssh `ProxyCommand` 中继（relay）实现），取三至五次运行的中位数。在共享连接上启动命令并看到它退出，需要两次往返，共 1.04 s。
+配置相同，只是发往远程机器的每个字节在两个方向上各延迟 250 ms，并由 ssh `ProxyCommand` 中继（relay）把连接限速为 10 Mbit/s。每个数字取三至五次运行的中位数。在共享连接上启动命令并看到它退出，需要两次往返，共 1.04 s。
 
 | | 原生 claude | claudette |
 |---|---|---|

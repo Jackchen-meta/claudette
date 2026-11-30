@@ -8,7 +8,7 @@
 - 使用[安装](configuration.md#install)时创建的 `claude` 符号链接，前提是宿主通过 `PATH` 查找 `claude`，且链接所在目录位于宿主的 `PATH` 中。从 Dock 或 Finder 启动的桌面应用可能无法获得 shell 的 `PATH`。如果它的 Claude 提供程序找不到 `claude`，或报告的版本与远程机器上的版本不同，请改用二进制文件路径设置。
 - 在宿主自己的二进制文件路径设置中填入 claudette 的绝对路径。无论宿主的 `PATH` 是什么，这种方式都能生效。
 
-宿主必须运行在本地机器上，能使用你的 ssh agent，并且已指定远程机器：在 claudette 的[设置](configuration.md#configure)中配置 `host`，或在宿主的环境中设置 `CLAUDETTE_HOST`。宿主的手机应用连接的是本地机器上的进程，因此使用期间本地机器必须保持唤醒。
+宿主要运行在本地机器上，这样它才能使用你的 ssh agent。claudette 还需要知道远程机器：在它的[设置](configuration.md#configure)中配置 `host`，或在宿主的环境中设置 `CLAUDETTE_HOST`。宿主的手机应用连接的是本地机器上的这个进程，所以使用期间本地机器要保持唤醒。
 
 <a id="t3-code"></a>
 ## T3 Code
@@ -28,7 +28,7 @@ T3 还会运行 `claude -p` 来编写线程标题、提交消息和拉取请求�
 <a id="paseo"></a>
 ## Paseo
 
-[Paseo](https://paseo.sh) 也通过 Claude 提供程序驱动 Claude。有符号链接时，其运行 `claude` 的内置提供程序会调用 claudette。单独配置一个 `command` 为 claudette 的提供程序，可以为它指定自己的名称和远程机器。将以下内容合并到 `~/.paseo/config.json`，然后运行 `paseo reload`：
+[Paseo](https://paseo.sh) 也通过 Claude 提供程序驱动 Claude。有了符号链接，它的内置提供程序运行 `claude` 时就会运行 claudette。单独配置一个 `command` 为 claudette 的提供程序，可以让它有自己的名称和远程机器。将以下内容合并到 `~/.paseo/config.json`，然后运行 `paseo reload`：
 
 ```json
 {

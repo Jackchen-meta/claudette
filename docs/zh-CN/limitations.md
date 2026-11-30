@@ -9,7 +9,7 @@
 ## 运行平台
 
 - 本地机器可以使用 macOS 或 Linux。不支持 Windows。
-- 远程机器可以使用 Linux 或 macOS。受支持的远程机器是 Linux；Mac 应该可用，但尚未作为远程机器测试过。
+- 远程机器可以是 Linux（受支持），也可以是 macOS（应该可用，但未经测试）。
 - 远程机器需要 Claude Code 2.1.319 或更高版本。`claudette +doctor` 会对旧版本发出警告。
 
 <a id="features-that-are-off"></a>
@@ -22,7 +22,7 @@
 <a id="in-claude-codes-own-interface"></a>
 ## Claude Code 自带界面中的差异
 
-T3 Code 和 Paseo 等宿主没有这些问题；以下各项只在终端中运行 `claude` 时出现。
+以下各项只在终端中运行 `claude` 时出现，T3 Code 和 Paseo 等宿主没有这些问题。
 
 - 界面在远程机器上绘制，因此每次按键和重绘都要经过网络（参见[使用说明](usage.md#prefer-a-host-to-claude-codes-interface)）。
 - 在本地机器上运行的工具显示为 `mcp__cc__Read`、`mcp__cc__Bash` 等名称。
@@ -76,4 +76,4 @@ T3 Code 和 Paseo 等宿主没有这些问题；以下各项只在终端中运�
 
 - 使用 Mac 作为远程机器时，如果项目中已有一个会话，第二个会话会在常规文件夹旁边的文件夹中工作。它的会话记录仍会写入本地机器上的同一位置。
 - 后台 Bash 命令会将输出写入文件，供模型读取。像 T3 Code 这样实时显示 Claude Code 自带后台任务输出的宿主，只能看到最终结果。
-- 会话结束时，会删除远程机器上 Claude Code 的临时文件。
+- 远程机器上 Claude Code 的临时文件会在会话结束时清除。

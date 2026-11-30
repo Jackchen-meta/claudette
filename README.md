@@ -11,23 +11,22 @@
 
 <p align="center">English · <a href="README_zh-CN.md">简体中文</a></p>
 
-A drop-in `claude` that runs Claude Code on another machine, reached over ssh, and its tools on the
-local machine: your files, builds and git stay local, while the remote machine holds the login.
+A drop-in `claude` that runs Claude Code on another machine over ssh, while its tools work on this
+one. Your files, builds and git stay on the local machine, and the remote machine holds the login.
 
 ## What you get
 
-- Nothing to change: anything that launches Claude Code launches claudette, and your settings,
-  permission rules, hooks, skills, plugins and MCP servers apply as they would locally.
-- Little load on the local machine: Claude Code itself runs on the remote machine, so a modest
-  machine keeps many agents going at once, with no Claude Code install or login of its own.
-- No telemetry from the local machine: claudette sends none, and Claude Code's own comes from the remote
-  machine.
-- Sessions that survive the local machine sleeping or the network dropping.
+- Anything that launches Claude Code launches claudette, and your settings, permission rules,
+  hooks, skills, plugins and MCP servers apply as they would locally.
+- Claude Code itself runs on the remote machine, so a modest local machine can keep many agents
+  going at once, without a Claude Code install or login of its own.
+- claudette sends no telemetry, and Claude Code's own leaves from the remote machine.
+- Sessions survive the local machine sleeping or the network dropping.
 
 ## Use cases
 
 - [T3 Code](https://github.com/pingdotgg/t3code) and [Paseo](https://paseo.sh) run many Claude
-  threads at once; with claudette, all of them run on a Mac mini at home instead of the local machine
+  threads at once; with claudette, they all run on a Mac mini at home
   (setup: [T3 Code](docs/hosts.md#t3-code), [Paseo](docs/hosts.md#paseo)).
 - [magpie](https://usemagpie.ai) lends a Claude subscription to Codex, OpenCode and other agents;
   with claudette, the subscription signed in on the remote machine serves the local machine's agents
@@ -53,26 +52,26 @@ settings and updating.
 ## Use
 
 Run `claude` as you always do. [Usage](docs/usage.md) covers what's specific to claudette and what
-to watch out for, and [hosts](docs/hosts.md) how to point T3 Code, Paseo, an ACP client or an Agent
-SDK program at it.
+to watch out for. [Hosts](docs/hosts.md) explains how to point T3 Code, Paseo, an ACP client or an
+Agent SDK program at it.
 
 ## Development
 
-Building, testing and releasing are described in [testing](docs/testing.md#development).
+[Testing](docs/testing.md#development) describes how to build, test and release claudette.
 
 ## Contributing
 
 Issues and pull requests are welcome on [GitHub](https://github.com/oshinop/claudette).
 
-- **Bug reports:** include the output of `claudette +doctor`, both machines' operating systems, and
-  the app that launched claudette, if any (T3 Code, Paseo, an ACP client). The `log` setting
-  ([configuration](docs/configuration.md#configure)) records every message between claudette and
-  claude and every file the remote claude asks for. It contains prompts and file contents, so share
-  only the relevant part.
-- **Hosts and clients:** a report that a host from [hosts](docs/hosts.md) works or doesn't, with
-  its version and what you tried, helps as much as code.
-- **Pull requests:** see [development](docs/testing.md#development) for the checks and docs a change
-  needs.
+With a bug report, include the output of `claudette +doctor`, both machines' operating systems, and
+the app that launched claudette, if any (T3 Code, Paseo, an ACP client). The `log` setting
+([configuration](docs/configuration.md#configure)) records every message between claudette and
+claude and every file the remote claude asks for. It contains prompts and file contents, so share
+only the relevant part.
+
+A report that a host from [hosts](docs/hosts.md) works or doesn't, with its version and what you
+tried, helps as much as code. A pull request needs the checks and doc updates listed under
+[development](docs/testing.md#development).
 
 ## Acknowledgements
 

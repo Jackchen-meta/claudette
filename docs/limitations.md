@@ -7,8 +7,8 @@ What works differently from Claude Code running on your local machine, and what 
 ## Where it runs
 
 - The local machine can be macOS or Linux. Windows isn't supported.
-- The remote machine can be Linux or macOS. Linux is the supported remote machine; a Mac should work
-  but is untested as a remote machine.
+- The remote machine can be Linux, which is supported, or macOS, which should work but is
+  untested.
 - The remote machine needs Claude Code 2.1.319 or later. `claudette +doctor` warns about an older
   one.
 
@@ -23,7 +23,7 @@ What works differently from Claude Code running on your local machine, and what 
 
 ## In Claude Code's own interface
 
-Hosts such as T3 Code and Paseo don't have these; they apply when you run `claude` in a terminal.
+These apply when you run `claude` in a terminal. Hosts such as T3 Code and Paseo don't have them.
 
 - The interface is drawn on the remote machine, so every keystroke and redraw crosses the network
   (see [usage](usage.md#prefer-a-host-to-claude-codes-interface)).
@@ -81,15 +81,17 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
 - Each local tool call makes a round trip to the remote machine, and each session start takes a few
   round trips longer than a local one ([latency](latency.md)). A direct connection, such as
   Tailscale between the two machines, keeps this short.
-- While the local machine sleeps or is offline, the session waits on the remote machine and carries on when
-  the local machine is back.
+- While the local machine sleeps or is offline, the session waits on the remote machine and carries
+  on when the local machine is back.
 - A session belongs to the claudette process that started it. If that process ends (a crash, a
   closed terminal, a restart), no other process can take the session over, and the remote claude
   stops after `detach_timeout`, 12 hours by default.
-- A file you create, rename or delete on the local machine can take up to 10 s to show up in what Claude
-  Code reads by itself: settings, skills and `@` mentions. The tools always see the current files.
+- A file you create, rename or delete on the local machine can take up to 10 s to show up in what
+  Claude Code reads by itself: settings, skills and `@` mentions. The tools always see the current
+  files.
 - If the remote machine loses its view of your project mid-session, claudette says so, but claude
-  keeps going without the project, and the session's transcript on the local machine stops at that point.
+  keeps going without the project, and the session's transcript on the local machine stops at that
+  point.
 
 ## Smaller differences
 
@@ -97,4 +99,4 @@ Hosts such as T3 Code and Paseo don't have these; they apply when you run `claud
   next to the usual one. Its transcripts still go to the same place on the local machine.
 - Background Bash commands write to a file that the model reads. Hosts that show Claude Code's own
   background-task output live, as T3 Code does, see only the final result.
-- Claude Code's temporary files on the remote machine are deleted when the session ends.
+- Claude Code's temporary files on the remote machine go away when the session ends.
