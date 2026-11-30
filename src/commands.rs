@@ -5,7 +5,7 @@ use anyhow::bail;
 use tokio::process::Command;
 
 use crate::config::Config;
-use crate::ssh::{claude_command, shell_quote};
+use crate::ssh::{ALL_NEEDS, Need, claude_command, requirement_probe};
 use crate::VERSION;
 use crate::mount::workdir;
 use crate::run::exit_code;
@@ -78,7 +78,8 @@ fn usage(prefix: &str) -> String {
 }
 
 fn row(mark: &str, label: &str, value: impl std::fmt::Display) {
-    println!("{mark} {label}{} {value}", " ".repeat(10usize.saturating_sub(width(label))));
+    let line = format!("{mark} {label}{} {value}", " ".repeat(10usize.saturating_sub(width(label))));
+    println!("{}", line.trim_end());
 }
 
 pub async fn run(command: &str, args: &[String], prefix: &str, cwd: &Path) -> anyhow::Result<i32> {
@@ -118,64 +119,73 @@ pub async fn run(command: &str, args: &[String], prefix: &str, cwd: &Path) -> an
 
 async fn doctor(config: &Config, prefix: &str, cwd: &Path) -> anyhow::Result<i32> {
     println!("claudette {VERSION}");
-    row(" ", text!("host", "主机"), &config.host);
+    row(" ", "host", &config.host);
     row(" ", "ssh", config.ssh.join(" "));
-    let command = claude_command(config, &workdir::enter(cwd), &["--version".to_owned()]);
-    let out = Command::new(&config.ssh[0]).args(&config.ssh[1..]).args(["-o", "BatchMode=yes", "-T", &config.host, &command]).stdin(Stdio::null()).output().await?;
+    let host = &config.host;
+    let ssh = |command: String| Command::new(&config.ssh[0]).args(&config.ssh[1..]).args(["-o", "BatchMode=yes", "-T", host]).arg(command).stdin(Stdio::null()).output();
+    let out = ssh(requirement_probe(config)).await?;
     if !out.status.success() {
-        let code = exit_code(out.status);
-        row("✗", "claude", text!(format!("didn't start (exit {code})"), format!("无法启动（退出码 {code}）")));
+        row("✗", "ssh", text!(format!("couldn't reach {host} (exit {})", exit_code(out.status)), format!("无法连接 {host}（退出码 {}）", exit_code(out.status))));
         for line in String::from_utf8_lossy(&out.stderr).trim().lines() {
             println!("  {line}");
         }
-        let host = &config.host;
         println!(
             "  {}",
             text!(
-                format!("Check that `ssh -o BatchMode=yes {host} claude --version` works without asking for anything."),
-                format!("请确认 `ssh -o BatchMode=yes {host} claude --version` 无需任何输入即可运行。"),
+                format!("Check that `ssh -o BatchMode=yes {host} true` works without asking for anything."),
+                format!("请确认 `ssh -o BatchMode=yes {host} true` 无需任何输入即可运行。"),
             )
         );
         return Ok(1);
     }
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    let version = regex::Regex::new(r"\d+\.\d+\.\d+").expect("valid pattern").find(&text).map(|m| m.as_str().to_owned());
-    match version {
-        Some(version) if version_tuple(&version) < version_tuple(TESTED_CLAUDE) => row(
-            "!",
-            "claude",
-            text!(format!("{text}, older than {TESTED_CLAUDE}, which claudette is tested with"), format!("{text}，低于 claudette 测试过的 {TESTED_CLAUDE}")),
-        ),
-        _ => row("✓", "claude", &text),
-    }
-    let probe = format!(
-        "for c in sshfs {} bwrap sandbox-exec; do if command -v \"$c\" >/dev/null 2>&1; then echo \"$c yes\"; else echo \"$c no\"; fi; done",
-        shell_quote(&config.remote_nc)
-    );
-    let out = Command::new(&config.ssh[0]).args(&config.ssh[1..]).args(["-o", "BatchMode=yes", "-T", &config.host, &probe]).stdin(Stdio::null()).output().await?;
-    let found: std::collections::HashMap<String, bool> =
-        String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.rsplit_once(' ')).map(|(c, v)| (c.to_owned(), v == "yes")).collect();
-    let has = |c: &str| found.get(c).copied().unwrap_or(false);
+    let report = String::from_utf8_lossy(&out.stdout).into_owned();
+    let has = |need: Need| {
+        let index = ALL_NEEDS.iter().position(|n| *n == need).expect("a listed need");
+        report.lines().any(|line| line == format!("{index} yes"))
+    };
     let mut code = 0;
-    let nc = config.remote_nc.as_str();
-    for (tool, why) in [
-        ("sshfs", text!("claudette mounts your project with it".to_owned(), "claudette 用它挂载你的项目".to_owned())),
-        (nc, text!(format!("the project mount runs over `{nc} -U`"), format!("项目挂载经由 `{nc} -U` 进行"))),
-    ] {
-        if has(tool) {
-            row("✓", tool, text!("installed", "已安装"));
+    let missing = |need: Need, label: &str| {
+        let why = need.why(config);
+        row("✗", label, text!(format!("missing: {why}"), format!("缺少：{why}")));
+    };
+    if has(Need::Claude) {
+        let out = ssh(claude_command(config, &workdir::enter(cwd), &["--version".to_owned()])).await?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let version = regex::Regex::new(r"\d+\.\d+\.\d+").expect("valid pattern").find(&text).map(|m| m.as_str().to_owned());
+        match version {
+            _ if !out.status.success() => {
+                let exit = exit_code(out.status);
+                row("✗", "claude", text!(format!("didn't start (exit {exit})"), format!("无法启动（退出码 {exit}）")));
+                for line in String::from_utf8_lossy(&out.stderr).trim().lines() {
+                    println!("  {line}");
+                }
+                code = 1;
+            }
+            Some(version) if version_tuple(&version) < version_tuple(TESTED_CLAUDE) => row(
+                "!",
+                "claude",
+                text!(format!("{text}, older than {TESTED_CLAUDE}, which claudette is tested with"), format!("{text}，低于 claudette 测试过的 {TESTED_CLAUDE}")),
+            ),
+            _ => row("✓", "claude", &text),
+        }
+    } else {
+        missing(Need::Claude, "claude");
+        code = 1;
+    }
+    for need in [Need::Sshfs, Need::Nc] {
+        let name = need.name(config);
+        if has(need) {
+            row("✓", &name, "");
         } else {
-            row("✗", tool, text!(format!("missing: {why}"), format!("缺少：{why}")));
+            missing(need, &name);
             code = 1;
         }
     }
     let sandbox = text!("sandbox", "沙箱");
-    if has("bwrap") {
-        row("✓", sandbox, "bubblewrap");
-    } else if has("sandbox-exec") {
-        row("✓", sandbox, "sandbox-exec");
+    if has(Need::Sandbox) {
+        row("✓", sandbox, if report.lines().any(|line| line == "bwrap") { "bubblewrap" } else { "sandbox-exec" });
     } else {
-        row("✗", sandbox, text!("missing: install bubblewrap, because claude only runs inside a sandbox", "缺少：请安装 bubblewrap，claude 只在沙箱中运行"));
+        missing(Need::Sandbox, sandbox);
         code = 1;
     }
     let helper = text!("helper", "辅助程序");

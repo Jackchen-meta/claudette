@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::json::json_text;
 use crate::mount::warm::PathParts;
 use crate::sockets::Forwards;
-use crate::ssh::{Script, shell_quote};
+use crate::ssh::{MOUNT_NEEDS, STORE_NEEDS, Script, shell_quote};
 use crate::run::Delivered;
 
 pub const ROOT: &str = ".claudette/ws";
@@ -59,7 +59,7 @@ fn enter_lines(cwd: &Path) -> String {
 }
 
 pub fn enter(cwd: &Path) -> Script {
-    Script { setup: enter_lines(cwd), cleanup: String::new() }
+    Script { setup: enter_lines(cwd), ..Script::default() }
 }
 
 fn desktop_lines(socket: &str, links: bool) -> Vec<String> {
@@ -90,7 +90,7 @@ pub fn enter_with_desktop(cwd: &Path, forwards: &Forwards, desktop: &str, links:
     if !remove.is_empty() {
         cleanup.push(format!("rm -f {}", remove.join(" ")));
     }
-    Script { setup: setup.join("\n"), cleanup: cleanup.join("; ") }
+    Script { setup: setup.join("\n"), cleanup: cleanup.join("; "), ..Script::default() }
 }
 
 const MACOS_PROFILE: &str = r#"(version 1)
@@ -110,7 +110,6 @@ pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
         format!("W={work}"),
         format!("T={temp}"),
         "MOUNTS=; WATCH=".to_owned(),
-        "command -v bwrap >/dev/null 2>&1 || command -v sandbox-exec >/dev/null 2>&1 || { echo 'claudette: this machine needs bubblewrap (bwrap) to confine claude to the workspace' >&2; exit 1; }".to_owned(),
         "[ -n \"${CLAUDETTE_HELPER:-}\" ] || { echo 'claudette: no helper to serve the session its Claude Code folder' >&2; exit 1; }".to_owned(),
         "mkdir -p \"$W\" \"$HOME/.claude\" || exit 1".to_owned(),
         "mkdir -m 700 \"$T.inbox\" && export CLAUDE_CODE_TMPDIR=\"$T.inbox\" || exit 1".to_owned(),
@@ -205,7 +204,7 @@ pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
     remove.extend(forwards.files.iter().filter(|f| f.name.ends_with(".warm")).map(|f| shell_quote(&format!("{}.held", f.remote))));
     steps.push(format!("rm -f {}", remove.join(" ")));
     steps.push("rm -rf \"$T.inbox\" \"$T.laptop\" \"$T.bin\"".to_owned());
-    Script { setup: setup.join("\n"), cleanup: steps.join("; ") }
+    Script { setup: setup.join("\n"), cleanup: steps.join("; "), needs: MOUNT_NEEDS }
 }
 
 fn sshfs_lines(source: String, point: &str, prefix: &str, options: &str) -> Vec<String> {
@@ -252,7 +251,7 @@ pub fn store(forwards: &Forwards, store: &str, nc: &str) -> Script {
     let mut remove = vec!["\"$T.store.fifo\"".to_owned(), "\"$T.store.err\"".to_owned()];
     remove.extend(forwards.list.iter().map(|f| shell_quote(&f.remote)).chain(forwards.files.iter().map(|f| shell_quote(&f.remote))));
     let cleanup = ["cd /".to_owned(), unmount_line("\"$T.store\""), "rmdir \"$T.store\" 2>/dev/null".to_owned(), format!("rm -f {}", remove.join(" "))];
-    Script { setup: setup.join("\n"), cleanup: cleanup.join("; ") }
+    Script { setup: setup.join("\n"), cleanup: cleanup.join("; "), needs: STORE_NEEDS }
 }
 
 fn run_prefix(run: &str) -> String {

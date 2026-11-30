@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::config::Config;
+use crate::text::text;
 
 pub fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
@@ -78,10 +79,70 @@ pub fn forwarded_env<'a>(env: impl IntoIterator<Item = (String, String)>, extra:
 
 const REMOTE_PATH: &str = r#"PATH="$HOME/.local/bin:$PATH""#;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Need {
+    Claude,
+    Sshfs,
+    Nc,
+    Sandbox,
+}
+
+pub const ALL_NEEDS: [Need; 4] = [Need::Claude, Need::Sshfs, Need::Nc, Need::Sandbox];
+pub const MOUNT_NEEDS: &[Need] = &[Need::Sshfs, Need::Nc, Need::Sandbox];
+pub const STORE_NEEDS: &[Need] = &[Need::Sshfs, Need::Nc];
+
+impl Need {
+    pub fn name(self, config: &Config) -> String {
+        match self {
+            Need::Claude => config.remote_claude.clone(),
+            Need::Sshfs => "sshfs".into(),
+            Need::Nc => config.remote_nc.clone(),
+            Need::Sandbox => "bubblewrap (bwrap)".into(),
+        }
+    }
+
+    pub fn test(self, config: &Config) -> String {
+        let has = |c: &str| format!("command -v {} >/dev/null 2>&1", shell_quote(c));
+        match self {
+            Need::Claude => has(&config.remote_claude),
+            Need::Sshfs => has("sshfs"),
+            Need::Nc => has(&config.remote_nc),
+            Need::Sandbox => format!("{{ {} || {}; }}", has("bwrap"), has("sandbox-exec")),
+        }
+    }
+
+    pub fn why(self, config: &Config) -> String {
+        let nc = &config.remote_nc;
+        match self {
+            Need::Claude => text!("the Claude Code that runs your sessions; set `remote_claude` if it is installed elsewhere".to_owned(), "运行你的会话的 Claude Code；如果它装在别处，请设置 `remote_claude`".to_owned()),
+            Need::Sshfs => text!("claudette mounts your project with it".to_owned(), "claudette 用它挂载你的项目".to_owned()),
+            Need::Nc => text!(format!("claudette mounts your project through `{nc} -U`"), format!("claudette 经由 `{nc} -U` 挂载你的项目")),
+            Need::Sandbox => text!("claude only runs inside a sandbox, which is bubblewrap (bwrap) on Linux and sandbox-exec on macOS".to_owned(), "claude 只在沙箱中运行：Linux 上为 bubblewrap（bwrap），macOS 上为 sandbox-exec".to_owned()),
+        }
+    }
+}
+
+fn requirement_check(config: &Config, needs: &[Need]) -> String {
+    let prefix = crate::config::prefix().unwrap_or_else(|_| "+".into());
+    let sep = text!(", ", "、");
+    let tests: String = [Need::Claude].iter().chain(needs).map(|need| format!("{} || M=\"$M\"{}{}\n", need.test(config), shell_quote(sep), shell_quote(&need.name(config)))).collect();
+    let (before, after) = text!(
+        ("claudette: the remote machine is missing ".to_owned(), format!(". `claudette {prefix}doctor` shows what each is for.")),
+        ("claudette：远程机器缺少 ".to_owned(), format!("。`claudette {prefix}doctor` 会说明每一项的用途。")),
+    );
+    format!("M=\n{tests}[ -z \"$M\" ] || {{ printf '%s%s%s\\n' {} \"${{M#{sep}}}\" {} >&2; exit 1; }}", shell_quote(&before), shell_quote(&after))
+}
+
+pub fn requirement_probe(config: &Config) -> String {
+    let lines: String = ALL_NEEDS.iter().enumerate().map(|(i, need)| format!("if {}; then echo '{i} yes'; else echo '{i} no'; fi\n", need.test(config))).collect();
+    format!("{REMOTE_PATH}\n{lines}command -v bwrap >/dev/null 2>&1 && echo bwrap; true")
+}
+
 #[derive(Default)]
 pub struct Script {
     pub setup: String,
     pub cleanup: String,
+    pub needs: &'static [Need],
 }
 
 pub fn claude_command(config: &Config, script: &Script, args: &[String]) -> String {
@@ -89,11 +150,12 @@ pub fn claude_command(config: &Config, script: &Script, args: &[String]) -> Stri
     run.extend(args.iter().map(|a| shell_quote(a)));
     let run = run.join(" ");
     let setup = &script.setup;
+    let check = requirement_check(config, script.needs);
     if script.cleanup.is_empty() {
-        return format!("{REMOTE_PATH}\nset --\n{setup}\nexec \"$@\" {run}");
+        return format!("{REMOTE_PATH}\n{check}\nset --\n{setup}\nexec \"$@\" {run}");
     }
     let traps = format!("trap {} EXIT\ntrap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM", shell_quote(&script.cleanup));
-    format!("{REMOTE_PATH}\n{traps}\nset --\n{setup}\n\"$@\" {run}")
+    format!("{REMOTE_PATH}\n{check}\n{traps}\nset --\n{setup}\n\"$@\" {run}")
 }
 
 pub fn ssh_argv(config: &Config, command: &str, tty: bool) -> Vec<String> {
@@ -108,7 +170,10 @@ pub fn failure_hint(config: &Config, status: std::process::ExitStatus) -> String
     if status.code() != Some(255) {
         return String::new();
     }
-    format!("\nssh could not connect without a prompt: run `ssh {}` once in a terminal (to accept its host key), and keep the key in an agent", config.host)
+    text!(
+        format!("\nCheck that `ssh -o BatchMode=yes {} true` works without asking for anything.", config.host),
+        format!("\n请确认 `ssh -o BatchMode=yes {} true` 无需任何输入即可运行。", config.host),
+    )
 }
 
 pub struct SocketForward {
@@ -168,10 +233,33 @@ mod tests {
         let marker = home.join("it's here");
         std::fs::write(&marker, "").unwrap();
         let cleanup = format!("rm -f -- {}", shell_quote(marker.to_str().unwrap()));
-        let script = Script { setup: String::new(), cleanup };
+        let script = Script { setup: String::new(), cleanup, ..Script::default() };
         let (code, _) = run_sh(&claude_command(&config(fake.to_str().unwrap(), &["ssh"]), &script, &[]), &home);
         assert_eq!(code, 7);
         assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_session_starts_nothing_and_names_every_missing_requirement() {
+        let home = tempdir();
+        let ran = home.join("claude-ran");
+        let fake = home.join("fake-claude");
+        std::fs::write(&fake, format!("#!/bin/sh\ntouch {}\n", shell_quote(ran.to_str().unwrap()))).unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let empty = home.join("empty-path");
+        std::fs::create_dir(&empty).unwrap();
+        let config = config(fake.to_str().unwrap(), &["ssh"]);
+        let script = Script { needs: MOUNT_NEEDS, ..Script::default() };
+        let out = std::process::Command::new("/bin/sh").arg("-c").arg(claude_command(&config, &script, &[])).env_clear().env("HOME", &home).env("PATH", &empty).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("sshfs, nc, bubblewrap (bwrap)"), "{stderr}");
+        assert!(!ran.exists());
+
+        let missing_claude = Config { remote_claude: "no-such-claude".into(), ..config };
+        let out = std::process::Command::new("/bin/sh").arg("-c").arg(claude_command(&missing_claude, &Script::default(), &[])).env_clear().env("HOME", &home).env("PATH", &empty).output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("no-such-claude"));
     }
 
     #[test]
