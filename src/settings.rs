@@ -335,7 +335,7 @@ pub struct Callbacks {
 
 impl Callbacks {
     pub fn new(root: &Path, nc: &str) -> Callbacks {
-        let dir = match crate::sockets::run_dir() {
+        let dir = match crate::sockets::run_dir().filter(|_| !cfg!(test)) {
             Some(run) => run.clone(),
             None => {
                 let dir = std::env::temp_dir().join(format!("claudette-hooks-{}-{}", std::process::id(), NEXT_ENV.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
