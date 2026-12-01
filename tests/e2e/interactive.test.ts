@@ -17,7 +17,7 @@ test("interactive claudette: Claude Code's own interface from the remote machine
   const log = join(mkdtempSync(join(tmpdir(), "log-")), "claudette.log");
   const proc = Bun.spawn(["claudette", "--permission-mode", "acceptEdits", "--allowedTools", "Bash"], {
     cwd: dir,
-    env: { ...process.env, TERM: "xterm-256color", CLAUDETTE_LOG: log },
+    env: { ...process.env, TERM: "xterm-256color", CLAUDETTE_LOG: log, CLAUDETTE_BROWSER: "none" },
     terminal: { cols: 140, rows: 45, data: (_t, d) => void (screen += decoder.decode(d, { stream: true })) },
   });
   const toolsListed = () =>
@@ -70,7 +70,7 @@ test("interactive claudette: Claude Code's own interface from the remote machine
   screen = "";
   const picker = Bun.spawn(["claudette", "--resume"], {
     cwd: dir,
-    env: { ...process.env, TERM: "xterm-256color" },
+    env: { ...process.env, TERM: "xterm-256color", CLAUDETTE_BROWSER: "none" },
     terminal: { cols: 140, rows: 45, data: (_t, d) => void (screen += decoder.decode(d, { stream: true })) },
   });
   const listed = () => plain(screen).includes("BEFORE-THE-SWITCH") && plain(screen).includes(`[[scenario:${id}]]go`);
@@ -124,4 +124,31 @@ test("← and /bg never hand a session to the remote machine's own background se
   await session.exit();
   expect(onRemote("pgrep -f 'claude[.]exe daemon' | wc -l")).toBe("0");
   expect(onRemote("ls ~/.claude/jobs 2>/dev/null | wc -l")).toBe("0");
+}, 90_000);
+
+test("a terminal session asks where links open when nobody has chosen yet, saves the answer and then starts", async () => {
+  const config = join(homedir(), ".config/claudette/config.toml");
+  const before = existsSync(config) ? readFileSync(config, "utf8") : undefined;
+  let screen = "";
+  const decoder = new TextDecoder();
+  const env: Record<string, string | undefined> = { ...process.env, TERM: "xterm-256color" };
+  delete env.CLAUDETTE_BROWSER;
+  const proc = Bun.spawn(["claudette"], {
+    cwd: project(),
+    env,
+    terminal: { cols: 140, rows: 45, data: (_t, d) => void (screen += decoder.decode(d, { stream: true })) },
+  });
+  try {
+    expect(await until(() => plain(screen).includes("Whereshouldtheremotemachine'slinksopen?"), 20_000), screen.slice(-2000)).toBe(true);
+    proc.terminal!.write("\x1b[B\x1b[B\r");
+    expect(await until(() => plain(screen).includes("Savedto~/.config/claudette/config.toml."), 10_000), screen.slice(-2000)).toBe(true);
+    expect(readFileSync(config, "utf8")).toContain('browser = "none"');
+    const started = () => plain(screen).includes("Entertoconfirm") || plain(screen).includes("shift+tabtocycle");
+    expect(await until(started, 30_000), screen.slice(-2000)).toBe(true);
+  } finally {
+    proc.kill();
+    await proc.exited;
+    if (before === undefined) rmSync(config, { force: true });
+    else writeFileSync(config, before);
+  }
 }, 90_000);

@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 #[derive(Clone)]
 pub struct Config {
@@ -158,14 +157,10 @@ impl<'a> Settings<'a> {
     }
 }
 
-static SETTINGS: LazyLock<Result<Settings<'static>, String>> = LazyLock::new(|| {
+pub fn settings() -> anyhow::Result<Settings<'static>> {
     static VAR: fn(&str) -> Option<String> = |name| std::env::var(name).ok();
     let text = std::fs::read_to_string(config_file()).ok();
-    Settings::new(text.as_deref(), &VAR).map_err(|e| e.to_string())
-});
-
-pub fn settings() -> anyhow::Result<&'static Settings<'static>> {
-    SETTINGS.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
+    Settings::new(text.as_deref(), &VAR)
 }
 
 const KEEPALIVE: [&str; 4] = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"];

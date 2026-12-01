@@ -164,7 +164,7 @@ export async function launch(dir: string, args: string[], until: string) {
   const decoder = new TextDecoder();
   const proc = Bun.spawn(["claudette", ...args], {
     cwd: dir,
-    env: { ...process.env, TERM: "xterm-256color" },
+    env: { ...process.env, TERM: "xterm-256color", CLAUDETTE_BROWSER: "none" },
     terminal: { cols: 140, rows: 45, data: (_t, d) => void (screen += decoder.decode(d, { stream: true })) },
   });
   const text = () => plain(screen);

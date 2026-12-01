@@ -54,12 +54,16 @@ async fn run(argv: Vec<String>) -> anyhow::Result<i32> {
     if argv.iter().any(|a| a == "--bg" || a == "--background") {
         bail!("{}", BACKGROUND.replace("{what}", "`--bg`"));
     }
+    let session = !is_stream_json_session(&argv) && !is_claude_command(&argv);
+    if session && run::is_tty() {
+        setup::setup(&prefix, true).await?;
+    }
     let config = Config::load()?;
     log::open(config.log_file.clone());
     if is_stream_json_session(&argv) {
         return sdk::session(&config, &argv, &cwd).await;
     }
-    if is_claude_command(&argv) {
+    if !session {
         return run::passthrough(&config, &argv, &cwd).await;
     }
     direct::direct(&config, &argv, &cwd).await

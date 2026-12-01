@@ -60,11 +60,11 @@ ln -s ~/.local/bin/claudette ~/bin/claude
 <a id="configure"></a>
 ## 配置
 
-设置保存在 `~/.config/claudette/config.toml` 中。`claudette +setup` 会询问需要你选择的两项：远程机器，以及它的链接在哪里打开。它以你当前的回答作为默认值，只改动文件中的这两项。只有 `host` 是必填项：
+设置保存在 `~/.config/claudette/config.toml` 中。其中两项需要你来选择：`host`，即远程机器；`browser`，即它的链接在哪里打开。`claudette +setup` 会询问这两项；在终端中启动会话时，还没选的那项也会先被询问。其他设置都是可选的：
 
 ```toml
 host = "mini"                                  # 远程机器的地址
-# browser = "managed"                          # 远程机器的链接在哪里打开
+browser = "managed"                            # 远程机器的链接在哪里打开
 # ssh = ["ssh", "-o", "ProxyJump=bastion"]     # 代替默认的 ssh（默认共用一个连接）
 # detach_timeout = "30m"
 # forward_env = ["AWS_REGION", "AWS_PROFILE"]

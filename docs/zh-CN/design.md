@@ -171,7 +171,7 @@ claudette 不会改动无法解析的 `~/.claude.json`。与 Claude Code 一样�
 
 `claudette +browser [url]` 走同一条路径，只是远程机器上没有程序发起请求。它在守护进程下运行远程机器的 `xdg-open`，只准备好链接脚本，因此窗口要先证明自己经由远程机器联网，才能拿到页面；不带 URL 时，远程一端会返回一个写有远程机器名称的起始页。之后 `+browser` 会一直等待，直到窗口关闭，或收到 Ctrl-C、SIGTERM 或 SIGHUP。每个打开过窗口的 claudette 进程都会在浏览器配置文件中登记自己，最后一个结束的进程会停止代理并关闭窗口，因此窗口绝不会比使用它的会话活得更久。
 
-`+setup` 把既不在 `config.toml` 中、也没有 `CLAUDETTE_*` 变量的键视为尚未回答；每个回答（包括 `none`）都会写入文件，因此回答过的问题不会再被 `--unanswered` 询问。安装脚本和 `+update` 会运行新构建产物的 `+setup --unanswered`：在终端中只询问这些问题，否则输出尚未回答的设置。`+setup` 用 `toml_edit` 编辑文件，只修改回答有变化的值，并保留它们的注释。
+`+setup` 把既不在 `config.toml` 中、也没有 `CLAUDETTE_*` 变量的键视为尚未回答；每个回答（包括 `none`）都会写入文件，因此回答过的问题不会再被 `--unanswered` 询问。安装脚本、`+update` 以及每个在终端中启动的会话都会运行 `+setup --unanswered`：在终端中只询问这些问题，否则输出尚未回答的设置；无论回答如何，会话都会继续。`+setup` 用 `toml_edit` 编辑文件，只修改回答有变化的值，并保留它们的注释。
 
 <a id="sdk-relay"></a>
 ## SDK 中继

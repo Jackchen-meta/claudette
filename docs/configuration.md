@@ -85,13 +85,13 @@ ln -s ~/.local/bin/claudette ~/bin/claude
 
 ## Configure
 
-Settings live in `~/.config/claudette/config.toml`. `claudette +setup` asks for the two that need a
-choice, the remote machine and where its links open. It offers your current answers as defaults and
-changes only those values in the file. Only `host` is required:
+Settings live in `~/.config/claudette/config.toml`. Two of them are yours to choose: `host`, the
+remote machine, and `browser`, where its links open. `claudette +setup` asks for both, and a session
+you start in a terminal asks for whichever you haven't chosen yet. The other settings are optional:
 
 ```toml
 host = "mini"                                  # the remote machine's address
-# browser = "managed"                          # where the remote machine's links open
+browser = "managed"                            # where the remote machine's links open
 # ssh = ["ssh", "-o", "ProxyJump=bastion"]     # instead of the default ssh, which shares one connection
 # detach_timeout = "30m"
 # forward_env = ["AWS_REGION", "AWS_PROFILE"]

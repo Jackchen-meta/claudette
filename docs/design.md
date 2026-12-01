@@ -403,9 +403,10 @@ never outlives the sessions that use it.
 
 `+setup` treats a key that is in neither `config.toml` nor a `CLAUDETTE_*` variable as unanswered;
 every answer, `none` included, is written, so a question once answered is never asked again by
-`--unanswered`. The install script and `+update` run the new build's `+setup --unanswered`, which
-asks only those in a terminal and otherwise prints which are unanswered. `+setup` edits the file with
-`toml_edit`, changing only the values whose answers changed and keeping their comments.
+`--unanswered`. The install script, `+update` and every session started in a terminal run
+`+setup --unanswered`, which asks only those in a terminal and otherwise prints which are
+unanswered; a session goes on whatever the answer. `+setup` edits the file with `toml_edit`,
+changing only the values whose answers changed and keeping their comments.
 
 ## SDK relay
 
