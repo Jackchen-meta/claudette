@@ -32,7 +32,7 @@ claudette 根据参数选择以下路径之一：
 
 本机的每个挂载（项目、会话目录、用户内容、插件）都经过远程机器上的辅助程序（`__helper sftp`），sshfs 与它通信。在慢速连接上，claude 通过挂载发出的每个请求都会让它依次等待，因此近端（near end）会直接回答已经知道的内容：
 
-- **预热（warm start）。** 运行开始前，claudette 会向本机各挂载对应的服务器请求 claude 最先读取的内容：服务器问候消息、项目根目录列表、`.claude/` 和 `.mcp.json`、你的 skill、agent、命令和输出样式、插件视图、会话目录列表及其自动记忆。大小不超过 64 KB 的 Markdown 和 JSON 文件会附带内容，每个挂载总计最多 256 KB。这些内容随本次运行的首批帧一起传输。由于回答来自同一个服务器，隐藏名称仍然隐藏，设置文件也以其视图形式到达。挂载就绪、claude 启动时，无需等待本机。
+- **预热（warm start）。** 运行开始前，claudette 会向本机各挂载对应的服务器请求 claude 最先读取的内容：服务器问候消息、项目根目录列表、`.claude/` 和 `.mcp.json`、你的 skill、agent、命令和输出样式、插件视图、会话目录列表及其自动记忆。大小不超过 64 KB 的 Markdown 和 JSON 文件会附带内容，每个挂载总计最多 256 KB；每个 skill 的 `SKILL.md` 以及每个 agent、命令和输出样式文件也会附带内容，总计最多 8 MB。这些内容随本次运行的首批帧一起传输。由于回答来自同一个服务器，隐藏名称仍然隐藏，设置文件也以其视图形式到达。挂载就绪、claude 启动时，无需等待本机。
 - **短时缓存。** 无论来自预热还是后续获取，属性和完整目录列表都可在 10 s 内用于回答请求；完整列表也能回答某个名称不存在。近端下方会关闭 sshfs 自带的缓存。通过挂载进行的变更会使受影响的缓存失效。本机上的变更会在这 10 s 内可见。
 - 为会话记录（transcript）提供**后写（write-behind）**（参见[会话](#sessions)）。
 
@@ -94,7 +94,7 @@ claudette 根据参数选择以下路径之一：
 
 它的 Claude Code 目录（`CLAUDE_CONFIG_DIR`）是本次运行独有的，由远程机器上的辅助程序提供，通过 sshfs 挂载在 `/tmp/claudette-<run>.config`。各文件分别来自所属位置：
 
-- **来自本机**：`~/.claude/settings.json`、`keybindings.json`，以及 `skills`、`agents`、`commands` 和 `output-styles`。后四者来自你的只读挂载，无法通过它访问 `~/.claude` 中的其他内容（凭据、会话、历史、缓存）。插件来自各自独立的挂载（参见[插件](#plugins)）。
+- **来自本机**：`~/.claude/settings.json`、`keybindings.json`，以及 `skills`、`agents`、`commands` 和 `output-styles`。后四者来自你的只读挂载：它会跟随链接，无论链接指向哪里，但只提供文件夹和 Markdown 文件，因此无法通过它访问 `~/.claude` 中的其他内容（凭据、会话、历史、缓存）。指回已经经过的文件夹的链接会被略去。skill 的其他文件由 claude 通过本地 tool 读取，其脚本也由本地 tool 运行。插件来自各自独立的挂载（参见[插件](#plugins)）。
 - **来自远程用户，并由所有本地机器及远程机器上直接运行的 claude 共享**：`~/.claude.json`（初始引导、目录信任、账号）和 `~/.claude` 的其余内容（历史、插件、缓存）。
 - **登录信息**根本不在该目录中。`CLAUDE_SECURESTORAGE_CONFIG_DIR` 将其保留在 Claude Code 一贯使用的位置：macOS 上的钥匙串，Linux 上的 `~/.claude/.credentials.json`。
 

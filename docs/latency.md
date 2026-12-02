@@ -63,6 +63,8 @@ runs. Opening a command over the shared connection and seeing it exit takes two 
 |---|---|---|
 | `claude -p hi`, to exit | 1.67 s | 3.05 s |
 | `claude -p hi` with one user skill, to exit | | 3.13 s |
+| `claude -p hi` with 100 user skills (400 KB), to exit | | 3.25 s |
+| `claude -p hi` with 300 user skills (2.3 MB), to exit | | 5.27 s |
 | `claude -p` with 3 Bash calls, to exit | 1.71 s | 4.74 s |
 | stream-json session: start to `initialize` answered | 1.58 s | 2.15 s |
 | stream-json session: first turn without tools | 0.58 s | 0.69 s |

@@ -442,7 +442,18 @@ pub struct UserContent {
 
 enum Entry {
     Virtual(Vec<String>),
-    Real(PathBuf),
+    Real(Walk),
+}
+
+struct Walk {
+    path: PathBuf,
+    through: Vec<PathBuf>,
+}
+
+impl Walk {
+    fn revisits(&self, target: &Path, meta: &Metadata) -> bool {
+        meta.is_dir() && (self.path == target || self.through.iter().any(|p| p == target))
+    }
 }
 
 impl UserContent {
@@ -504,12 +515,19 @@ impl UserContent {
             [] => Ok(Entry::Virtual(vec![".claude".into()])),
             [claude] if claude == ".claude" => Ok(Entry::Virtual(self.present())),
             [claude, folder, rest @ ..] if claude == ".claude" && USER_CONTENT.contains(&folder.as_str()) => {
-                let candidate = rest.iter().fold(self.dir.join(folder), |p, part| p.join(part));
-                let (target, meta) = Self::resolve(&candidate)?;
-                if rest.is_empty() && !meta.is_dir() {
+                let (path, meta) = Self::resolve(&self.dir.join(folder))?;
+                if !meta.is_dir() {
                     return Err(StatusCode::NoSuchFile);
                 }
-                Ok(Entry::Real(target))
+                let mut walk = Walk { path, through: vec![] };
+                for part in rest {
+                    let (next, meta) = Self::resolve(&walk.path.join(part))?;
+                    if walk.revisits(&next, &meta) {
+                        return Err(StatusCode::NoSuchFile);
+                    }
+                    walk.through.push(std::mem::replace(&mut walk.path, next));
+                }
+                Ok(Entry::Real(walk))
             }
             _ => Err(StatusCode::NoSuchFile),
         }
@@ -522,7 +540,7 @@ impl UserContent {
     fn stat_entry(&self, path: &str) -> Result<FileAttributes, StatusCode> {
         match self.entry(path)? {
             Entry::Virtual(_) => std::fs::metadata(&self.dir).map(|m| self.attrs(&m)).map_err(|e| io_status(&e)),
-            Entry::Real(local) => std::fs::metadata(&local).map(|m| self.attrs(&m)).map_err(|e| io_status(&e)),
+            Entry::Real(walk) => std::fs::metadata(&walk.path).map(|m| self.attrs(&m)).map_err(|e| io_status(&e)),
         }
     }
 
@@ -573,23 +591,16 @@ impl russh_sftp::server::Handler for UserContent {
         }
     }
 
-    async fn readlink(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
-        note("user readlink", &path);
-        let Entry::Real(local) = self.entry(&path)? else { return Err(StatusCode::Failure) };
-        let target = std::fs::read_link(&local).map_err(|e| io_status(&e))?;
-        Ok(Name { id, files: vec![File::dummy(target.to_string_lossy())] })
-    }
-
     async fn open(&mut self, id: u32, filename: String, pflags: OpenFlags, _attrs: FileAttributes) -> Result<Handle, Self::Error> {
         note("user open", &filename);
         if pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE) {
             return Err(StatusCode::PermissionDenied);
         }
-        let Entry::Real(local) = self.entry(&filename)? else { return Err(StatusCode::Failure) };
-        if !local.is_file() {
+        let Entry::Real(walk) = self.entry(&filename)? else { return Err(StatusCode::Failure) };
+        if !walk.path.is_file() {
             return Err(StatusCode::Failure);
         }
-        let file = FsFile::open(&local).map_err(|e| io_status(&e))?;
+        let file = FsFile::open(&walk.path).map_err(|e| io_status(&e))?;
         Ok(Handle { id, handle: self.handle(Open::File(file)) })
     }
 
@@ -617,12 +628,12 @@ impl russh_sftp::server::Handler for UserContent {
                 let attrs = self.stat_entry("/")?;
                 names.into_iter().map(|n| File::new(n, attrs.clone())).collect()
             }
-            Entry::Real(local) => std::fs::read_dir(&local)
+            Entry::Real(walk) => std::fs::read_dir(&walk.path)
                 .map_err(|e| io_status(&e))?
                 .flatten()
                 .filter_map(|e| {
-                    let (_, meta) = Self::resolve(&e.path()).ok()?;
-                    Some(File::new(e.file_name().to_string_lossy(), self.attrs(&meta)))
+                    let (target, meta) = Self::resolve(&e.path()).ok()?;
+                    (!walk.revisits(&target, &meta)).then(|| File::new(e.file_name().to_string_lossy(), self.attrs(&meta)))
                 })
                 .collect(),
         };
@@ -1402,6 +1413,48 @@ mod tests {
             assert!(!warm_paths.contains(&secret_path), "{secret_path}");
         }
 
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_link_back_into_a_folder_already_passed_through_is_not_served() {
+        let base = std::env::temp_dir().join(format!("ct-user-loops-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let home = base.join("home");
+        let dots = home.join("dotfiles");
+        for d in [dots.join("claude/skills"), home.join("ext/x"), home.join("ext/a"), home.join("ext/b")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::os::unix::fs::symlink(dots.join("claude"), home.join(".claude")).unwrap();
+        std::fs::write(dots.join("claude/CLAUDE.md"), "memory").unwrap();
+        std::fs::write(home.join("ext/x/SKILL.md"), "x").unwrap();
+        std::os::unix::fs::symlink(".", home.join("ext/x/loop")).unwrap();
+        std::os::unix::fs::symlink(home.join("ext/b"), home.join("ext/a/to-b")).unwrap();
+        std::os::unix::fs::symlink(home.join("ext/a"), home.join("ext/b/to-a")).unwrap();
+        std::os::unix::fs::symlink(home.join("ext/x"), dots.join("claude/skills/x")).unwrap();
+        std::os::unix::fs::symlink(home.join("ext/a"), dots.join("claude/skills/a")).unwrap();
+        std::os::unix::fs::symlink(&dots, dots.join("claude/skills/dots")).unwrap();
+
+        let mut u = UserContent::new(&home.join(".claude")).unwrap();
+        let names = |files: Vec<File>| {
+            let mut v: Vec<String> = files.into_iter().map(|f| f.filename).collect();
+            v.sort();
+            v
+        };
+        let x = u.opendir(1, "/.claude/skills/x".into()).await.unwrap().handle;
+        assert_eq!(names(u.readdir(2, x).await.unwrap().files), ["SKILL.md"]);
+        let to_b = u.opendir(3, "/.claude/skills/a/to-b".into()).await.unwrap().handle;
+        assert_eq!(u.readdir(4, to_b).await.err(), Some(StatusCode::Eof));
+        let claude = u.opendir(5, "/.claude/skills/dots/claude".into()).await.unwrap().handle;
+        assert_eq!(names(u.readdir(6, claude).await.unwrap().files), ["CLAUDE.md"]);
+        for looped in ["/.claude/skills/x/loop", "/.claude/skills/x/loop/SKILL.md", "/.claude/skills/a/to-b/to-a", "/.claude/skills/dots/claude/skills"] {
+            assert_eq!(u.lstat(7, looped.into()).await.err(), Some(StatusCode::NoSuchFile), "{looped}");
+        }
+
+        let plan = crate::mount::warm::Plan { tree: &["/"], files: u.warm_files(), ..Default::default() };
+        let warm = crate::mount::warm::Warm::decode(&crate::mount::warm::snapshot(&mut u, &plan, None)).unwrap();
+        let mut listed: Vec<&str> = warm.listings.iter().map(|(p, _)| p.as_str()).collect();
+        listed.sort();
+        assert_eq!(listed, ["/", "/.claude", "/.claude/skills", "/.claude/skills/a", "/.claude/skills/a/to-b", "/.claude/skills/dots", "/.claude/skills/dots/claude", "/.claude/skills/x"]);
         std::fs::remove_dir_all(&base).unwrap();
     }
 

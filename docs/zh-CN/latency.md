@@ -39,6 +39,8 @@ Claude Code 自身的后台流量比 claudette 带来的开销更大。在可访
 |---|---|---|
 | `claude -p hi`，直至退出 | 1.67 s | 3.05 s |
 | `claude -p hi`，带一个用户 skill，直至退出 | | 3.13 s |
+| `claude -p hi`，带 100 个用户 skill（400 KB），直至退出 | | 3.25 s |
+| `claude -p hi`，带 300 个用户 skill（2.3 MB），直至退出 | | 5.27 s |
 | `claude -p`，包含 3 次 Bash 调用，直至退出 | 1.71 s | 4.74 s |
 | stream-json 会话：从启动到收到 `initialize` 响应 | 1.58 s | 2.15 s |
 | stream-json 会话：不调用工具的首轮 | 0.58 s | 0.69 s |

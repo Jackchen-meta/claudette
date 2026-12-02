@@ -56,7 +56,8 @@ what it already knows:
   claude reads first: the server's greeting, the project root's listing, `.claude/` and
   `.mcp.json`, your skills, agents, commands and output styles, the plugins' views, the sessions
   folder's listing and its auto memory. Markdown and JSON files up to 64 KB come with their
-  contents, up to 256 KB a mount. The warm start travels with the run's first frames. Since the
+  contents, up to 256 KB a mount, and so does every skill's `SKILL.md` and every agent, command and
+  output style file, up to 8 MB. The warm start travels with the run's first frames. Since the
   answers come from the same server, hidden names stay hidden and settings files arrive as their
   views. The mounts come up, and claude starts, without waiting for this machine.
 - **A short cache.** Attributes and complete listings, warm or fetched, answer for 10 s; a complete
@@ -201,9 +202,11 @@ Its Claude Code folder (`CLAUDE_CONFIG_DIR`) is the run's own, mounted with sshf
 where it belongs:
 
 - **From this machine:** `~/.claude/settings.json` and `keybindings.json`, and `skills`, `agents`,
-  `commands` and `output-styles`. Those four come from a read-only mount of yours, and nothing else of
-  your `~/.claude` (credentials, sessions, history, caches) is reachable through it. Plugins come
-  from mounts of their own (see [Plugins](#plugins)).
+  `commands` and `output-styles`. Those four come from a read-only mount of yours that follows links
+  wherever they lead but serves only folders and Markdown files, so nothing else of your `~/.claude`
+  (credentials, sessions, history, caches) is reachable through it. A link back into a folder it
+  has already passed through is left out. Claude reads the other files of a skill, and runs its
+  scripts, through the local tools. Plugins come from mounts of their own (see [Plugins](#plugins)).
 - **From the remote user, shared** with every local machine and with claude run on the remote
   machine itself: `~/.claude.json` (onboarding, folder trust, the account) and the rest of
   `~/.claude` (history, plugins, caches).

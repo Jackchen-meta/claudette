@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSdkMcpServer, type ElicitationRequest, forkSession, tool } from "@anthropic-ai/claude-agent-sdk";
@@ -420,6 +420,32 @@ describe("this machine's user configuration", () => {
       expect(onRemote("ls -d /tmp/claudette-*.user 2>/dev/null")).toBe("");
     } finally {
       cleanup();
+    }
+  });
+
+  test("a skill and a folder of commands linked from elsewhere on the local machine reach the session", async () => {
+    const shared = mkdtempSync(join(homedir(), "shared-"));
+    mkdirSync(join(shared, "skills/linked-user-skill"), { recursive: true });
+    mkdirSync(join(shared, "commands"), { recursive: true });
+    writeFileSync(join(shared, "skills/linked-user-skill/SKILL.md"), "---\nname: linked-user-skill\ndescription: Linked into the local machine user's folder\n---\nhi\n");
+    writeFileSync(join(shared, "commands/linked-command.md"), "---\ndescription: Linked command\n---\nhi\n");
+    mkdirSync(join(claudeDir, "skills"), { recursive: true });
+    mkdirSync(join(claudeDir, "commands"), { recursive: true });
+    symlinkSync(join(shared, "skills/linked-user-skill"), join(claudeDir, "skills/linked-user-skill"));
+    symlinkSync(join(shared, "commands"), join(claudeDir, "commands/shared"));
+    try {
+      const dir = project();
+      const id = await scenario([{ text: "done" }]);
+      const session = start(dir, { settingSources: ["user", "project", "local"] });
+      await session.turn(`[[scenario:${id}]] hi`);
+      await session.close();
+
+      const [first] = await modelRequests(id);
+      expect(JSON.stringify(first)).toContain("linked-user-skill");
+      expect(JSON.stringify(first)).toContain("shared:linked-command");
+    } finally {
+      for (const top of ["skills", "commands"]) rmSync(join(claudeDir, top), { recursive: true, force: true });
+      rmSync(shared, { recursive: true, force: true });
     }
   });
 
