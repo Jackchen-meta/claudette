@@ -455,7 +455,41 @@ impl UserContent {
         USER_CONTENT.iter().filter(|n| self.dir.join(n).is_dir()).map(|n| (*n).to_owned()).collect()
     }
 
-    fn entry(&self, path: &str, follow: bool) -> Result<Entry, StatusCode> {
+    fn served(target: &Path, meta: &Metadata) -> bool {
+        meta.is_dir() || (meta.is_file() && target.extension().is_some_and(|e| e == "md"))
+    }
+
+    fn resolve(path: &Path) -> Result<(PathBuf, Metadata), StatusCode> {
+        let target = path.canonicalize().map_err(|e| io_status(&e))?;
+        let meta = std::fs::metadata(&target).map_err(|e| io_status(&e))?;
+        if !Self::served(&target, &meta) {
+            return Err(StatusCode::NoSuchFile);
+        }
+        Ok((target, meta))
+    }
+
+    pub fn warm_files(&self) -> Vec<String> {
+        let mut files = vec![];
+        for folder in USER_CONTENT {
+            let Ok(top) = self.dir.join(folder).canonicalize() else { continue };
+            let Ok(entries) = std::fs::read_dir(&top) else { continue };
+            for entry in entries.flatten() {
+                let Ok((target, meta)) = Self::resolve(&entry.path()) else { continue };
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if folder == "skills" {
+                    if meta.is_dir() && Self::resolve(&target.join("SKILL.md")).is_ok_and(|(_, m)| m.is_file()) {
+                        files.push(format!("/.claude/skills/{name}/SKILL.md"));
+                    }
+                } else if meta.is_file() {
+                    files.push(format!("/.claude/{folder}/{name}"));
+                }
+            }
+        }
+        files
+    }
+
+    fn entry(&self, path: &str) -> Result<Entry, StatusCode> {
         let mut parts: Vec<String> = vec![];
         for component in Path::new(path).components() {
             match component {
@@ -470,17 +504,12 @@ impl UserContent {
             [] => Ok(Entry::Virtual(vec![".claude".into()])),
             [claude] if claude == ".claude" => Ok(Entry::Virtual(self.present())),
             [claude, folder, rest @ ..] if claude == ".claude" && USER_CONTENT.contains(&folder.as_str()) => {
-                let top = self.dir.join(folder).canonicalize().map_err(|e| io_status(&e))?;
-                if rest.is_empty() {
-                    return Ok(Entry::Real(top));
-                }
-                let local = rest.iter().fold(top.clone(), |p, part| p.join(part));
-                let check = if follow { local.canonicalize() } else { local.parent().map_or(Ok(top.clone()), Path::canonicalize) };
-                let check = check.map_err(|e| io_status(&e))?;
-                if !check.starts_with(&top) {
+                let candidate = rest.iter().fold(self.dir.join(folder), |p, part| p.join(part));
+                let (target, meta) = Self::resolve(&candidate)?;
+                if rest.is_empty() && !meta.is_dir() {
                     return Err(StatusCode::NoSuchFile);
                 }
-                Ok(Entry::Real(local))
+                Ok(Entry::Real(target))
             }
             _ => Err(StatusCode::NoSuchFile),
         }
@@ -490,13 +519,10 @@ impl UserContent {
         read_only(meta)
     }
 
-    fn stat_entry(&self, path: &str, follow: bool) -> Result<FileAttributes, StatusCode> {
-        match self.entry(path, follow)? {
+    fn stat_entry(&self, path: &str) -> Result<FileAttributes, StatusCode> {
+        match self.entry(path)? {
             Entry::Virtual(_) => std::fs::metadata(&self.dir).map(|m| self.attrs(&m)).map_err(|e| io_status(&e)),
-            Entry::Real(local) => {
-                let meta = if follow { std::fs::metadata(&local) } else { std::fs::symlink_metadata(&local) };
-                meta.map(|m| self.attrs(&m)).map_err(|e| io_status(&e))
-            }
+            Entry::Real(local) => std::fs::metadata(&local).map(|m| self.attrs(&m)).map_err(|e| io_status(&e)),
         }
     }
 
@@ -532,12 +558,12 @@ impl russh_sftp::server::Handler for UserContent {
 
     async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
         note("user stat", &path);
-        Ok(Attrs { id, attrs: self.stat_entry(&path, true)? })
+        Ok(Attrs { id, attrs: self.stat_entry(&path)? })
     }
 
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
         note("user lstat", &path);
-        Ok(Attrs { id, attrs: self.stat_entry(&path, false)? })
+        Ok(Attrs { id, attrs: self.stat_entry(&path)? })
     }
 
     async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
@@ -549,7 +575,7 @@ impl russh_sftp::server::Handler for UserContent {
 
     async fn readlink(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
         note("user readlink", &path);
-        let Entry::Real(local) = self.entry(&path, false)? else { return Err(StatusCode::Failure) };
+        let Entry::Real(local) = self.entry(&path)? else { return Err(StatusCode::Failure) };
         let target = std::fs::read_link(&local).map_err(|e| io_status(&e))?;
         Ok(Name { id, files: vec![File::dummy(target.to_string_lossy())] })
     }
@@ -559,7 +585,10 @@ impl russh_sftp::server::Handler for UserContent {
         if pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE) {
             return Err(StatusCode::PermissionDenied);
         }
-        let Entry::Real(local) = self.entry(&filename, true)? else { return Err(StatusCode::Failure) };
+        let Entry::Real(local) = self.entry(&filename)? else { return Err(StatusCode::Failure) };
+        if !local.is_file() {
+            return Err(StatusCode::Failure);
+        }
         let file = FsFile::open(&local).map_err(|e| io_status(&e))?;
         Ok(Handle { id, handle: self.handle(Open::File(file)) })
     }
@@ -583,15 +612,18 @@ impl russh_sftp::server::Handler for UserContent {
 
     async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, Self::Error> {
         note("user opendir", &path);
-        let files = match self.entry(&path, true)? {
+        let files = match self.entry(&path)? {
             Entry::Virtual(names) => {
-                let attrs = self.stat_entry("/", true)?;
+                let attrs = self.stat_entry("/")?;
                 names.into_iter().map(|n| File::new(n, attrs.clone())).collect()
             }
             Entry::Real(local) => std::fs::read_dir(&local)
                 .map_err(|e| io_status(&e))?
                 .flatten()
-                .filter_map(|e| std::fs::symlink_metadata(e.path()).ok().map(|m| File::new(e.file_name().to_string_lossy(), self.attrs(&m))))
+                .filter_map(|e| {
+                    let (_, meta) = Self::resolve(&e.path()).ok()?;
+                    Some(File::new(e.file_name().to_string_lossy(), self.attrs(&meta)))
+                })
                 .collect(),
         };
         Ok(Handle { id, handle: self.handle(Open::Dir(files)) })
@@ -1272,6 +1304,105 @@ mod tests {
         assert_eq!(u.open(8, "/.claude/skills/new.md".into(), create(), FileAttributes::empty()).await.err(), Some(StatusCode::PermissionDenied));
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_file(outside).unwrap();
+    }
+
+    #[tokio::test]
+    async fn symlinked_skills_and_commands_are_dereferenced_without_exposing_non_markdown_files() {
+        let base = std::env::temp_dir().join(format!("ct-user-links-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let home = base.join("home");
+        let dir = home.join(".claude");
+        let shared = home.join(".agents/skills/shared");
+        let commands = base.join("shared-commands");
+        let secret = base.join("outside-secret");
+        for d in [&dir.join("skills"), &dir.join("agents"), &dir.join("commands"), &shared, &commands, &home.join(".ssh")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(shared.join("SKILL.md"), "shared-skill").unwrap();
+        std::fs::write(shared.join("script.sh"), "echo secret").unwrap();
+        std::fs::write(commands.join("review.md"), "shared-command").unwrap();
+        std::fs::write(commands.join("guide.md"), "nested-guide").unwrap();
+        std::fs::write(dir.join(".credentials.json"), "secret").unwrap();
+        std::fs::write(home.join(".claude.json"), "secret-config").unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519"), "private-key").unwrap();
+        std::fs::write(home.join("README.md"), "home-readme").unwrap();
+        std::fs::write(&secret, "secret").unwrap();
+
+        std::os::unix::fs::symlink("../../.agents/skills/shared", dir.join("skills/shared")).unwrap();
+        std::os::unix::fs::symlink(&home, dir.join("skills/up")).unwrap();
+        std::os::unix::fs::symlink(commands.join("review.md"), dir.join("commands/review.md")).unwrap();
+        std::os::unix::fs::symlink(commands.join("guide.md"), shared.join("guide.md")).unwrap();
+        std::os::unix::fs::symlink(&secret, shared.join("leak")).unwrap();
+        std::os::unix::fs::symlink(&secret, shared.join("leak.md")).unwrap();
+        std::os::unix::fs::symlink(dir.join(".credentials.json"), dir.join("agents/creds.md")).unwrap();
+        std::os::unix::fs::symlink(dir.join(".credentials.json"), dir.join("skills/creds")).unwrap();
+        std::os::unix::fs::symlink(base.join("missing"), dir.join("skills/dangling")).unwrap();
+
+        let mut u = UserContent::new(&dir).unwrap();
+        let names = |files: Vec<File>| {
+            let mut v: Vec<(String, bool, bool)> = files.into_iter().map(|f| (f.filename, f.attrs.is_dir(), f.attrs.is_regular())).collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        };
+        let skills = u.opendir(1, "/.claude/skills".into()).await.unwrap().handle;
+        assert_eq!(names(u.readdir(2, skills).await.unwrap().files), [("shared".into(), true, false), ("up".into(), true, false)]);
+        let shared_dir = u.opendir(3, "/.claude/skills/shared".into()).await.unwrap().handle;
+        assert_eq!(names(u.readdir(4, shared_dir).await.unwrap().files), [("SKILL.md".into(), false, true), ("guide.md".into(), false, true)]);
+        let up_dir = u.opendir(5, "/.claude/skills/up".into()).await.unwrap().handle;
+        assert_eq!(
+            names(u.readdir(6, up_dir).await.unwrap().files),
+            [(".agents".into(), true, false), (".claude".into(), true, false), (".ssh".into(), true, false), ("README.md".into(), false, true)]
+        );
+        let up_ssh = u.opendir(7, "/.claude/skills/up/.ssh".into()).await.unwrap().handle;
+        assert_eq!(u.readdir(8, up_ssh).await.err(), Some(StatusCode::Eof));
+
+        let lstat_dir = u.lstat(9, "/.claude/skills/shared".into()).await.unwrap().attrs;
+        assert!(lstat_dir.is_dir() && !lstat_dir.is_symlink());
+        let lstat_cmd = u.lstat(10, "/.claude/commands/review.md".into()).await.unwrap().attrs;
+        assert!(lstat_cmd.is_regular() && !lstat_cmd.is_symlink());
+
+        let h = u.open(11, "/.claude/skills/shared/SKILL.md".into(), READ, FileAttributes::empty()).await.unwrap().handle;
+        assert_eq!(u.read(12, h, 0, 100).await.unwrap().data, b"shared-skill");
+        let h2 = u.open(13, "/.claude/commands/review.md".into(), READ, FileAttributes::empty()).await.unwrap().handle;
+        assert_eq!(u.read(14, h2, 0, 100).await.unwrap().data, b"shared-command");
+        let h3 = u.open(15, "/.claude/skills/shared/guide.md".into(), READ, FileAttributes::empty()).await.unwrap().handle;
+        assert_eq!(u.read(16, h3, 0, 100).await.unwrap().data, b"nested-guide");
+
+        for blocked in [
+            "/.claude/skills/shared/script.sh",
+            "/.claude/skills/shared/leak",
+            "/.claude/skills/shared/leak.md",
+            "/.claude/agents/creds.md",
+            "/.claude/skills/creds",
+            "/.claude/skills/dangling",
+            "/.claude/skills/up/.claude/.credentials.json",
+            "/.claude/skills/up/.claude.json",
+            "/.claude/skills/up/.ssh/id_ed25519",
+        ] {
+            assert_eq!(u.lstat(17, blocked.into()).await.err(), Some(StatusCode::NoSuchFile), "{blocked}");
+            assert_eq!(u.open(18, blocked.into(), READ, FileAttributes::empty()).await.err(), Some(StatusCode::NoSuchFile), "{blocked}");
+        }
+
+        let mut warm_files = u.warm_files();
+        warm_files.sort();
+        assert_eq!(warm_files, ["/.claude/commands/review.md", "/.claude/skills/shared/SKILL.md"]);
+
+        let plan = crate::mount::warm::Plan { tree: &["/"], files: warm_files, ..Default::default() };
+        let warm = crate::mount::warm::Warm::decode(&crate::mount::warm::snapshot(&mut u, &plan, None)).unwrap();
+        let warm_paths: Vec<&str> = warm.contents.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(warm_paths.contains(&"/.claude/skills/shared/SKILL.md"));
+        assert!(warm_paths.contains(&"/.claude/commands/review.md"));
+        for secret_path in [
+            "/.claude/skills/up/.claude/.credentials.json",
+            "/.claude/skills/up/.claude.json",
+            "/.claude/skills/up/.ssh/id_ed25519",
+            "/.claude/skills/shared/script.sh",
+            "/.claude/skills/shared/leak.md",
+            "/.claude/agents/creds.md",
+        ] {
+            assert!(!warm_paths.contains(&secret_path), "{secret_path}");
+        }
+
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[tokio::test]
