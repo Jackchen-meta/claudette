@@ -346,11 +346,11 @@ mod tests {
         assert_eq!(Value::Object(args.config_servers["plugin_lint_file"].config.clone()), json!({ "command": "b", "env": { "P": "/work" } }));
         assert_eq!(args.config_servers["plugin_lint_inline"].config["args"], json!([format!("{root}/s.js"), p.data.to_string_lossy(), "--token=s3cret", "${user_config.missing}"]));
 
-        let callbacks = Callbacks::new(&p.root, "nc");
+        let callbacks = Callbacks::new(&p.root);
         let view: Value = serde_json::from_slice(&p.manifest_view(&callbacks)).unwrap();
         assert_eq!(view["mcpServers"], json!(["./bundle.mcpb"]));
         assert_eq!(view["hooks"][0], "./extra/hooks.json");
-        assert!(view["hooks"][1]["Stop"][0]["hooks"][0]["command"].as_str().unwrap().contains(" -U "));
+        assert!(view["hooks"][1]["Stop"][0]["hooks"][0]["command"].as_str().unwrap().contains("__helper relay "));
 
         assert_eq!(Value::Object(remote_options(std::slice::from_ref(&p))), json!({ "lint@inline": { "options": { "level": "2" } } }));
         std::fs::remove_dir_all(&p.root).unwrap();

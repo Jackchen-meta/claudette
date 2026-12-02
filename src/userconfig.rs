@@ -192,7 +192,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ct-userconfig-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("settings.json"), r#"{"apiKeyHelper":"/bin/key","env":{"ANTHROPIC_API_KEY":"secret","KEEP":"1"},"permissions":{"allow":["Write"]}}"#).unwrap();
-        let uc = UserConfig::in_dir(Arc::new(Callbacks::new(&dir, "nc")), dir.clone());
+        let uc = UserConfig::in_dir(Arc::new(Callbacks::new(&dir)), dir.clone());
         let given = String::from_utf8(uc.settings().unwrap()).unwrap();
         assert!(!given.contains("apiKeyHelper") && !given.contains("secret") && given.contains("KEEP"), "{given}");
         assert!(given.contains("mcp__cc__Write"), "{given}");

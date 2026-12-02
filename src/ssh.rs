@@ -83,20 +83,18 @@ const REMOTE_PATH: &str = r#"PATH="$HOME/.local/bin:$PATH""#;
 pub enum Need {
     Claude,
     Sshfs,
-    Nc,
     Sandbox,
 }
 
-pub const ALL_NEEDS: [Need; 4] = [Need::Claude, Need::Sshfs, Need::Nc, Need::Sandbox];
-pub const MOUNT_NEEDS: &[Need] = &[Need::Sshfs, Need::Nc, Need::Sandbox];
-pub const STORE_NEEDS: &[Need] = &[Need::Sshfs, Need::Nc];
+pub const ALL_NEEDS: [Need; 3] = [Need::Claude, Need::Sshfs, Need::Sandbox];
+pub const MOUNT_NEEDS: &[Need] = &[Need::Sshfs, Need::Sandbox];
+pub const STORE_NEEDS: &[Need] = &[Need::Sshfs];
 
 impl Need {
     pub fn name(self, config: &Config) -> String {
         match self {
             Need::Claude => config.remote_claude.clone(),
             Need::Sshfs => "sshfs".into(),
-            Need::Nc => config.remote_nc.clone(),
             Need::Sandbox => "bubblewrap (bwrap)".into(),
         }
     }
@@ -106,17 +104,14 @@ impl Need {
         match self {
             Need::Claude => has(&config.remote_claude),
             Need::Sshfs => has("sshfs"),
-            Need::Nc => has(&config.remote_nc),
             Need::Sandbox => format!("{{ {} || {}; }}", has("bwrap"), has("sandbox-exec")),
         }
     }
 
-    pub fn why(self, config: &Config) -> String {
-        let nc = &config.remote_nc;
+    pub fn why(self) -> String {
         match self {
             Need::Claude => text!("the Claude Code that runs your sessions; set `remote_claude` if it is installed elsewhere".to_owned(), "运行你的会话的 Claude Code；如果它装在别处，请设置 `remote_claude`".to_owned()),
             Need::Sshfs => text!("claudette mounts your project with it".to_owned(), "claudette 用它挂载你的项目".to_owned()),
-            Need::Nc => text!(format!("claudette mounts your project through `{nc} -U`"), format!("claudette 经由 `{nc} -U` 挂载你的项目")),
             Need::Sandbox => text!("claude only runs inside a sandbox, which is bubblewrap (bwrap) on Linux and sandbox-exec on macOS".to_owned(), "claude 只在沙箱中运行：Linux 上为 bubblewrap（bwrap），macOS 上为 sandbox-exec".to_owned()),
         }
     }
@@ -196,7 +191,6 @@ mod tests {
             host: "h".into(),
             ssh: ssh.iter().map(|s| (*s).to_owned()).collect(),
             remote_claude: remote_claude.into(),
-            remote_nc: "nc".into(),
             forward_env: vec![],
             forward_claude_env: true,
             log_file: None,
@@ -259,7 +253,7 @@ mod tests {
         let out = std::process::Command::new("/bin/sh").arg("-c").arg(claude_command(&config, &script, &[])).env_clear().env("HOME", &home).env("PATH", &empty).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{stderr}");
-        assert!(stderr.contains("sshfs, nc, bubblewrap (bwrap)"), "{stderr}");
+        assert!(stderr.contains("sshfs, bubblewrap (bwrap)"), "{stderr}");
         assert!(!ran.exists());
 
         let missing_claude = Config { remote_claude: "no-such-claude".into(), ..config };

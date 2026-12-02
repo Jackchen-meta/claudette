@@ -35,7 +35,7 @@ toml_string() {
   printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 settings=""
-for key in host ssh remote_claude remote_nc forward_env detach_timeout log prefix browser; do
+for key in host ssh remote_claude forward_env detach_timeout log prefix browser; do
   var="CLAUDETTE_$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')"
   eval "value=\${$var:-}"
   [ -n "$value" ] && settings="$settings$key = $(toml_string "$value")

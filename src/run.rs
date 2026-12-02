@@ -155,7 +155,7 @@ pub async fn plugin_command(config: &Config, argv: &[String], cwd: &Path) -> any
     }
     let stage = Arc::new(crate::mount::store::Stage::new(cwd, &paths, &remote)?);
     let socket = hub.serve_store(&mut forwards, stage.clone())?;
-    let script = workdir::store(&forwards, &socket, &config.remote_nc);
+    let script = workdir::store(&forwards, &socket);
     let result = run_remote(config, forwards, claude_command(config, &script, &args)).await;
     hub.close();
     drop(stage);
@@ -176,7 +176,7 @@ pub struct Delivered {
 pub fn deliver(hub: &SocketHub, forwards: &mut Forwards, args: &mut ParsedArgs, ws: &Arc<Workspace>, config: &Config) -> anyhow::Result<Delivered> {
     let sources = settings::Sources::of(args);
     let cwd = ws.root.as_path();
-    let (sftp, callbacks) = hub.serve_workspace(forwards, ws, &config.remote_nc)?;
+    let (sftp, callbacks) = hub.serve_workspace(forwards, ws)?;
     let user = if sources.user { hub.serve_user_content(forwards)? } else { None };
     let sessions = hub.serve_sessions(forwards, cwd, &args.rest)?;
     let enabled = plugins::enabled(cwd, args);

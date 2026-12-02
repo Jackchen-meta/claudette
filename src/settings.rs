@@ -323,7 +323,6 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 pub struct Callbacks {
     root: PathBuf,
     paths: PathMap,
-    nc: String,
     socket: OnceLock<String>,
     entries: Mutex<Vec<Callback>>,
     session_env: PathBuf,
@@ -334,7 +333,7 @@ pub struct Callbacks {
 }
 
 impl Callbacks {
-    pub fn new(root: &Path, nc: &str) -> Callbacks {
+    pub fn new(root: &Path) -> Callbacks {
         let dir = match crate::sockets::run_dir().filter(|_| !cfg!(test)) {
             Some(run) => run.clone(),
             None => {
@@ -353,7 +352,6 @@ impl Callbacks {
         Callbacks {
             root: root.to_path_buf(),
             paths: PathMap::new(root),
-            nc: nc.to_owned(),
             socket: OnceLock::new(),
             entries: Mutex::new(vec![]),
             session_env,
@@ -386,7 +384,7 @@ impl Callbacks {
 
     fn callback_command(&self, index: usize) -> String {
         let socket = self.socket.get().map(String::as_str).unwrap_or("");
-        format!("{{ printf '%s\\n' {index}; cat; }} | {} -U {}", shell_quote(&self.nc), shell_quote(socket))
+        format!("{{ printf '%s\\n' {index}; cat; }} | {}", crate::helper::relay_command(socket))
     }
 
     fn original(&self, command: &str) -> Option<Callback> {
@@ -671,7 +669,7 @@ mod tests {
 
     #[test]
     fn the_view_adapts_hooks_and_rules_and_writes_come_back_as_they_were() {
-        let cb = Callbacks::new(Path::new("/p"), "nc");
+        let cb = Callbacks::new(Path::new("/p"));
         cb.set_socket("/tmp/s.sock".into());
         let original = json!({
             "permissions": { "allow": ["Write", "Bash(npm test:*)", "WebFetch"], "deny": ["Read"] },
@@ -729,7 +727,7 @@ mod tests {
     #[tokio::test]
     async fn a_blocking_hook_becomes_a_denial_with_its_reason() {
         let dir = std::env::temp_dir();
-        let cb = Callbacks::new(&dir, "nc");
+        let cb = Callbacks::new(&dir);
         cb.view(json!({ "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "cat >/dev/null; echo nope >&2; exit 2" }] }] } }).to_string().as_bytes());
         let out = cb.run(0, br#"{"hook_event_name":"PreToolUse","tool_name":"mcp__cc__Bash"}"#).await;
         let answer: Value = serde_json::from_slice(&out).unwrap();
@@ -742,7 +740,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ct-exec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        let cb = Callbacks::new(&dir, "nc");
+        let cb = Callbacks::new(&dir);
         cb.view(json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "printf", "args": ["%s|%s", "${CLAUDE_PROJECT_DIR}/x", "$HOME a"] }] }] } }).to_string().as_bytes());
         let out = cb.run(0, br#"{"hook_event_name":"Stop"}"#).await;
         assert_eq!(String::from_utf8(out).unwrap(), format!("{}/x|$HOME a", dir.display()));
@@ -755,7 +753,7 @@ mod tests {
         use std::sync::Arc;
         let (dir, ws) = workspace(&[("sub/.envrc", "a")]);
         let ws = Arc::new(ws);
-        let cb = Arc::new(Callbacks::new(&dir, "nc"));
+        let cb = Arc::new(Callbacks::new(&dir));
         let hook = |command: &str| json!([{ "hooks": [{ "type": "command", "command": command }] }]);
         let mut file_changed = hook(r#"cat > "$CLAUDE_PROJECT_DIR/changed.json""#);
         file_changed[0]["matcher"] = json!(".envrc");

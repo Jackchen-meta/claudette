@@ -10,7 +10,6 @@
 
 - Claude Code 2.1.319 或更高版本，以及 POSIX shell；
 - sshd，并且要允许 TCP 转发（`AllowTcpForwarding`，默认开启），经由它联网的[浏览器](usage.md#browsing-through-the-remote-machine)才能使用；
-- 支持 `-U` 的 `nc`，macOS 已自带；
 - 用于挂载项目的 `sshfs`：Linux 上的 `sshfs` 软件包（FUSE 3），或 macOS 上来自 [macFUSE](https://macfuse.github.io) 或 [FUSE-T](https://www.fuse-t.org) 的 sshfs；
 - 沙箱，因为 claude 始终在沙箱中运行：Linux 上使用 bubblewrap（`bwrap`），macOS 上使用内置的 `sandbox-exec`。
 
@@ -82,7 +81,6 @@ browser = "managed"                            # 远程机器的链接在哪里�
 | `ssh` | ssh 命令及选项，可以是列表或字符串。默认情况下，会话共享一个连接，保留 10 分钟（`ControlMaster`）；设置此项后，每个会话各自建立连接。这些选项排在 claudette 的选项之前，且 ssh 采用遇到的第一个值，因此这里的 `-o BatchMode=no` 会覆盖 claudette 的设置；`~/.ssh/config` 中的 `BatchMode` 行则不会。 |
 | `detach_timeout` | 远程机器等待本地机器重连的时长，超过后会停止远程 claude：可以是秒数，或 `"90s"`、`"30m"`、`"12h"`（默认 `"12h"`）。 |
 | `remote_claude` | 远程机器上的 claude 命令（默认 `claude`；其 PATH 包含 `~/.local/bin`）。 |
-| `remote_nc` | 远程机器上的 Unix 套接字中继（relay），以 `<cmd> -U <path>` 形式运行（默认 `nc`）。 |
 | `forward_claude_env` | 是否将本地机器上设置的 Claude Code 自身的变量传给远程 claude（默认 `true`）。包括 `ANTHROPIC_*`、`CLAUDE_*`、`DISABLE_*`、`ENABLE_*`、`MCP_*` 和 `VERTEX_REGION_*` 变量，Claude Code 的其他变量（如 `MAX_THINKING_TOKENS`、`API_TIMEOUT_MS` 和 `DO_NOT_TRACK`），以及它读取的凭据：`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_OAUTH_TOKEN`（连同刷新令牌和作用域）、Foundry、AWS 和 Bedrock 的密钥，以及 `MCP_CLIENT_SECRET`。提供商和端点设置（`ANTHROPIC_BASE_URL`、`CLAUDE_CODE_USE_*`，以及 Bedrock、Vertex 和 Foundry 设置）按原样传递，因此远程 claude 会像本地 claude 一样，使用你在本地机器上设置的提供商、端点和凭据；远程机器必须能够访问该端点。不会转发的有：指向本地机器上文件或目录的变量（`CLAUDE_CONFIG_DIR`、`CLAUDE_CODE_TMPDIR`、mTLS 密钥和证书等）、本地机器上的 claude 为其子进程设置的变量（`CLAUDE_CODE_SESSION_ID`、消息传递令牌等），以及这些变量族中的其他密钥和令牌，例如某个服务器的 `MCP_*_TOKEN`。设置文件中的 `env` 也按相同方式传递，但其中的凭据除外；凭据会与本地机器的其余登录信息（`apiKeyHelper` 等）一起留在本地机器上。 |
 | `forward_env` | 额外传给远程 claude 的变量，不论变量是什么，也不论是否开启 `forward_claude_env`：例如 Bedrock 使用的 `["AWS_REGION", "AWS_PROFILE"]`，或 `["GITHUB_TOKEN"]`。转发的值绝不会出现在远程命令行上，避免被远程机器的其他用户读取（参见[设计](design.md#the-helper)）。 |
 | `log` | claudette 追加写入的文件：claudette 与 claude 之间的每条消息、远程 claude 请求的每个文件，以及本地机器上的 MCP 服务器写到 stderr 的内容。它包含提示词、文件内容和转发变量的值。 |

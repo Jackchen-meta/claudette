@@ -17,6 +17,10 @@ pub fn relay_path(run: &str) -> PathBuf {
 
 pub const HELPER_ENV: &str = "CLAUDETTE_HELPER";
 
+pub fn relay_command(socket: &str) -> String {
+    format!("\"${HELPER_ENV}\" __helper relay {}", crate::ssh::shell_quote(socket))
+}
+
 pub const INBOX_SERVER: &str = "claudette-inbox";
 
 pub fn inbox_server(run: &str) -> Map<String, Value> {
@@ -49,6 +53,7 @@ pub fn main(args: &[String]) -> i32 {
         }
         (Some("copy"), Some(socket)) if args.len() == 2 => runtime.block_on(desktop(socket, "copy", true)),
         (Some("paste"), Some(socket)) if args.len() == 2 => runtime.block_on(desktop(socket, "paste", false)),
+        (Some("relay"), Some(socket)) if args.len() == 2 => relay(socket),
         (Some("sftp"), _) => runtime.block_on(near::serve(&args[1..])),
         _ => {
             eprintln!("claudette: unknown helper command");
@@ -60,6 +65,28 @@ pub fn main(args: &[String]) -> i32 {
 fn forget_ssh_session() {
     for (name, _) in std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(|n| n.starts_with("SSH_"))) {
         unsafe { std::env::remove_var(name) };
+    }
+}
+
+fn relay(socket: &str) -> i32 {
+    use std::io::{Read, Write};
+    let Ok(mut conn) = std::os::unix::net::UnixStream::connect(socket) else {
+        eprintln!("claudette: the session's link to the local machine is gone");
+        return 1;
+    };
+    let Ok(mut send) = conn.try_clone() else { return 1 };
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut send);
+        let _ = send.shutdown(std::net::Shutdown::Write);
+    });
+    let mut out = std::io::stdout().lock();
+    let mut buf = vec![0u8; 32 * 1024];
+    loop {
+        match conn.read(&mut buf) {
+            Ok(0) => return 0,
+            Ok(n) if out.write_all(&buf[..n]).and_then(|()| out.flush()).is_ok() => {}
+            _ => return 1,
+        }
     }
 }
 

@@ -84,7 +84,7 @@ pub async fn direct(config: &Config, argv: &[String], cwd: &Path) -> anyhow::Res
             bridges.push(bridge.clone());
             let (path, notify) = hub.serve_mcp(name, Endpoint::Bridge(bridge.clone()))?;
             bridge.set_notify(notify);
-            servers.insert(name.clone(), json!({ "type": "stdio", "command": config.remote_nc, "args": ["-U", forwards.add(&path)] }));
+            servers.insert(name.clone(), json!({ "type": "stdio", "command": "sh", "args": ["-c", format!("exec {}", crate::helper::relay_command(&forwards.add(&path)))] }));
         }
         for (name, server_config) in &p.remote_servers {
             if name == SERVER {

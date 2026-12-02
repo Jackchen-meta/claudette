@@ -3,7 +3,7 @@ FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.319
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-server ca-certificates git procps netcat-openbsd sshfs fuse3 bubblewrap \
+ && apt-get install -y --no-install-recommends openssh-server ca-certificates git procps sshfs fuse3 bubblewrap \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/sshd
 

@@ -240,7 +240,7 @@ pub fn store_dir(run: &str) -> String {
     format!("/tmp/claudette-{run}.store")
 }
 
-pub fn store(forwards: &Forwards, store: &str, nc: &str) -> Script {
+pub fn store(forwards: &Forwards, store: &str) -> Script {
     let dir = shell_quote(&store_dir(&forwards.run));
     let mut setup = vec![
         format!("T={}", run_prefix(&forwards.run)),
@@ -249,7 +249,7 @@ pub fn store(forwards: &Forwards, store: &str, nc: &str) -> Script {
         "O=passive,uid=$(id -u),gid=$(id -g),cache=no,entry_timeout=0,negative_timeout=0,attr_timeout=0".to_owned(),
         "[ \"$(uname)\" = Darwin ] && O=\"$O,nolocalcaches,noappledouble,volname=claudette-plugins\"".to_owned(),
     ];
-    setup.extend(sshfs_lines(format!("{} -U {}", shell_quote(nc), shell_quote(store)), "\"$T.store\"", "\"$T.store", "$O"));
+    setup.extend(sshfs_lines(crate::helper::relay_command(store), "\"$T.store\"", "\"$T.store", "$O"));
     setup.push(wait_line("\"$T.store\"", "\"$T.store"));
     setup.push(format!("export CLAUDE_CONFIG_DIR={dir}/config CLAUDE_SECURESTORAGE_CONFIG_DIR="));
     setup.push(format!("cd {dir}/project || exit 1"));

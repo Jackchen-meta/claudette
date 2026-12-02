@@ -126,8 +126,8 @@ impl SocketHub {
         Ok((path, notify))
     }
 
-    pub fn serve_workspace(&self, forwards: &mut Forwards, ws: &Arc<Workspace>, nc: &str) -> anyhow::Result<(String, Arc<Callbacks>)> {
-        let callbacks = Arc::new(Callbacks::new(&ws.root, nc));
+    pub fn serve_workspace(&self, forwards: &mut Forwards, ws: &Arc<Workspace>) -> anyhow::Result<(String, Arc<Callbacks>)> {
+        let callbacks = Arc::new(Callbacks::new(&ws.root));
         callbacks.set_socket(forwards.add(&self.serve_callbacks(callbacks.clone())?));
         let sftp = forwards.add(&self.serve_sftp(&ws.root, callbacks.clone())?);
         if let Ok(mut project) = sftp::Project::new(&ws.root, Some(callbacks.clone()), crate::settings::respects_gitignore(&ws.root)) {
@@ -448,7 +448,7 @@ mod tests {
     async fn a_settings_callback_runs_with_the_input_that_follows_its_index() {
         let dir = std::env::temp_dir().join(format!("ct-cb-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let callbacks = Arc::new(Callbacks::new(&dir, "nc"));
+        let callbacks = Arc::new(Callbacks::new(&dir));
         callbacks.view(json!({ "statusLine": { "type": "command", "command": "cat" } }).to_string().as_bytes());
         let hub = SocketHub::new().unwrap();
         let path = hub.serve_callbacks(callbacks).unwrap();

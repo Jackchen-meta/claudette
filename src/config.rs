@@ -5,7 +5,6 @@ pub struct Config {
     pub host: String,
     pub ssh: Vec<String>,
     pub remote_claude: String,
-    pub remote_nc: String,
     pub forward_env: Vec<String>,
     pub forward_claude_env: bool,
     pub log_file: Option<String>,
@@ -70,7 +69,7 @@ pub fn config_file() -> PathBuf {
     claudette_dir().join("config.toml")
 }
 
-const KEYS: [&str; 10] = ["host", "ssh", "remote_claude", "remote_nc", "forward_claude_env", "forward_env", "detach_timeout", "log", "prefix", "browser"];
+const KEYS: [&str; 9] = ["host", "ssh", "remote_claude", "forward_claude_env", "forward_env", "detach_timeout", "log", "prefix", "browser"];
 
 fn variable(key: &str) -> String {
     format!("CLAUDETTE_{}", key.to_ascii_uppercase())
@@ -205,7 +204,6 @@ impl Config {
             host,
             ssh,
             remote_claude: s.text("remote_claude")?.unwrap_or_else(|| "claude".into()),
-            remote_nc: s.text("remote_nc")?.unwrap_or_else(|| "nc".into()),
             forward_env: s.list("forward_env", |v| v.split(',').map(|w| w.trim().to_owned()).filter(|w| !w.is_empty()).collect())?.unwrap_or_default(),
             forward_claude_env: s.switch("forward_claude_env")?.unwrap_or(true),
             log_file: s.text("log")?,
