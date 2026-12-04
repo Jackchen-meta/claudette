@@ -183,7 +183,7 @@ pub struct SocketForward {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn config(remote_claude: &str, ssh: &[&str]) -> Config {
