@@ -466,8 +466,7 @@ impl Holder {
         let group = self.group.load(Ordering::SeqCst) as i32;
         if !self.exited.load(Ordering::SeqCst) && group != 0 {
             let leftovers = tokio::task::spawn_blocking(move || {
-                let (procs, mounts) = super::reclaim::survey();
-                super::reclaim::plan(&procs, &mounts, &super::reclaim::me(), Some(group))
+                super::reclaim::survey().map(|(procs, mounts)| super::reclaim::plan(&procs, &mounts, &super::reclaim::me(), Some(group)))
             })
             .await;
             self.signal(libc::SIGTERM);
@@ -480,7 +479,7 @@ impl Holder {
             if !self.exited.load(Ordering::SeqCst) {
                 self.signal(libc::SIGKILL);
             }
-            if let Ok(leftovers) = leftovers {
+            if let Ok(Some(leftovers)) = leftovers {
                 let _ = tokio::task::spawn_blocking(move || {
                     super::reclaim::carry_out(&leftovers);
                     super::reclaim::sweep(Some(group));

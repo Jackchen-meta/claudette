@@ -9,6 +9,7 @@ pub const ORPHAN_AGE: Duration = Duration::from_secs(60);
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const UNMOUNT_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
+const PS: &[&str] = &["-A", "-ww", "-o", "pid=,ppid=,pgid=,uid=,etime=,command="];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Proc {
@@ -116,6 +117,10 @@ fn served(proc: &Proc) -> Option<(Server, &str)> {
     None
 }
 
+fn owned(mount: &Mounted, me: &Me) -> bool {
+    mount.owner == me.name || mount.owner == me.uid.to_string()
+}
+
 pub fn plan(procs: &[Proc], mounts: &[Mounted], me: &Me, group: Option<i32>) -> Plan {
     let mine: Vec<&Proc> = procs.iter().filter(|p| p.uid == me.uid).collect();
     let mut kill: Vec<i32> = mine.iter().filter(|p| Some(p.pgid) == group).map(|p| p.pid).collect();
@@ -134,16 +139,30 @@ pub fn plan(procs: &[Proc], mounts: &[Mounted], me: &Me, group: Option<i32>) -> 
     let alive: HashSet<&str> = servers.iter().filter(|(p, _, _)| !kill.contains(&p.pid)).map(|(_, _, point)| *point).collect();
     let mut unmount: Vec<String> = Vec::new();
     for m in mounts {
-        let owned = m.owner == me.name || m.owner == me.uid.to_string();
-        if owned && ours(&m.point, &me.home) && !alive.contains(m.point.as_str()) && !unmount.contains(&m.point) {
+        if owned(m, me) && ours(&m.point, &me.home) && !alive.contains(m.point.as_str()) && !unmount.contains(&m.point) {
             unmount.push(m.point.clone());
         }
     }
     Plan { kill, unmount }
 }
 
-fn output(program: &str, args: &[&str]) -> String {
-    Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+fn output(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.success() && !text.trim().is_empty()).then_some(text)
+}
+
+fn surveyed(ps: Option<String>, mount: Option<String>, pid: i32) -> Option<(Vec<Proc>, Vec<Mounted>)> {
+    let procs = parse_ps(&ps?);
+    let mounts = parse_mounts(&mount?);
+    procs.iter().any(|p| p.pid == pid).then_some((procs, mounts))
+}
+
+fn due(plan: &Plan, point: &str, now: Option<&(Vec<Proc>, Vec<Mounted>)>, me: &Me) -> bool {
+    let Some((procs, mounts)) = now else { return false };
+    let mounted = mounts.iter().any(|m| m.point == point && owned(m, me));
+    let held = procs.iter().any(|p| !plan.kill.contains(&p.pid) && served(p).is_some_and(|(_, at)| at == point));
+    mounted && !held
 }
 
 pub fn me() -> Me {
@@ -156,8 +175,9 @@ pub fn me() -> Me {
     }
 }
 
-pub fn survey() -> (Vec<Proc>, Vec<Mounted>) {
-    (parse_ps(&output("ps", &["-A", "-ww", "-o", "pid=,ppid=,pgid=,uid=,etime=,command="])), parse_mounts(&output("mount", &[])))
+pub fn survey() -> Option<(Vec<Proc>, Vec<Mounted>)> {
+    let mount = output("mount", &[]);
+    surveyed(output("ps", PS), mount, std::process::id() as i32)
 }
 
 fn alive(pid: i32) -> bool {
@@ -211,15 +231,18 @@ pub fn carry_out(plan: &Plan) {
     if plan.unmount.is_empty() {
         return;
     }
-    let still: HashSet<String> = survey().1.into_iter().map(|m| m.point).collect();
-    for point in plan.unmount.iter().filter(|p| still.contains(*p)) {
-        force_unmount(point);
+    let me = me();
+    for point in &plan.unmount {
+        if due(plan, point, survey().as_ref(), &me) {
+            force_unmount(point);
+        }
     }
 }
 
 pub fn remove_run_files(run: &str) {
+    let Some(mounts) = output("mount", &[]).map(|text| parse_mounts(&text)) else { return };
     let Ok(entries) = std::fs::read_dir("/tmp") else { return };
-    let mounted: HashSet<String> = survey().1.into_iter().filter_map(|m| m.point.rsplit('/').next().map(str::to_owned)).collect();
+    let mounted: HashSet<String> = mounts.into_iter().filter_map(|m| m.point.rsplit('/').next().map(str::to_owned)).collect();
     let (dotted, dashed) = (format!("claudette-{run}."), format!("claudette-{run}-"));
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -236,8 +259,9 @@ pub fn remove_run_files(run: &str) {
 }
 
 pub fn sweep(group: Option<i32>) {
-    let (procs, mounts) = survey();
-    carry_out(&plan(&procs, &mounts, &me(), group));
+    if let Some((procs, mounts)) = survey() {
+        carry_out(&plan(&procs, &mounts, &me(), group));
+    }
 }
 
 #[cfg(test)]
@@ -326,13 +350,53 @@ fuse-t:/claudette-config on /private/tmp/claudette-0123456789abcdef.plugins (nfs
     }
 
     #[test]
+    fn a_process_query_that_failed_or_listed_something_else_stops_the_sweep() {
+        let listing = "  100     1   100   501    10:00 /usr/local/bin/sshfs -f -o slave :/ /private/tmp/claudette-ec549438008d33a6.plugins\n   42     1    42   501    00:01 claudette __helper hold";
+        let mount = Some(MOUNTS.to_owned());
+        assert!(surveyed(Some(listing.into()), mount.clone(), 42).is_some());
+        let failed = [
+            output("claudette-no-such-program", &[]),
+            output("sh", &["-c", &format!("printf '%s\\n' '{listing}'; exit 1")]),
+            output("true", &[]),
+            Some("  PID TTY          TIME CMD\n   42 ?        00:00:01 claudette".into()),
+            Some(listing.lines().next().unwrap().into()),
+        ];
+        for ps in failed {
+            assert_eq!(surveyed(ps, mount.clone(), 42), None);
+        }
+        assert_eq!(surveyed(Some(listing.into()), output("false", &[]), 42), None);
+    }
+
+    #[test]
+    fn a_planned_unmount_is_left_when_a_live_server_holds_the_point_again_or_it_is_gone_or_unknown() {
+        let mounts = parse_mounts(MOUNTS);
+        let api = "/Users/alice/.claudette/ws/5c0ffee12345/api-7a2b55c3";
+        let web = "/Users/alice/.claudette/ws/5c0ffee12345/web-2d341ca1";
+        let plugins = "/private/tmp/claudette-ec549438008d33a6.plugins";
+        let snapshot = ps(&["  100     1   100   501    10:00 /usr/local/bin/sshfs -f -o slave,uid=501 :/ /Users/alice/.claudette/ws/5c0ffee12345/api-7a2b55c3"]);
+        let plan = plan(&snapshot, &mounts, &me(), None);
+        assert_eq!(plan.kill, [100]);
+        assert!([api, web, plugins].iter().all(|p| plan.unmount.iter().any(|u| u == p)));
+        let now = ps(&[
+            "  100     1   100   501    10:02 /usr/local/bin/sshfs -f -o slave,uid=501 :/ /Users/alice/.claudette/ws/5c0ffee12345/api-7a2b55c3",
+            "  900   890   890   501    00:01 /usr/local/bin/sshfs -f -o slave,uid=501 :/ /Users/alice/.claudette/ws/5c0ffee12345/web-2d341ca1",
+        ]);
+        let gone: Vec<Mounted> = mounts.iter().filter(|m| m.point != plugins).cloned().collect();
+        let fresh = (now, gone);
+        assert!(due(&plan, api, Some(&fresh), &me()));
+        assert!(!due(&plan, web, Some(&fresh), &me()));
+        assert!(!due(&plan, plugins, Some(&fresh), &me()));
+        assert!(!due(&plan, api, None, &me()));
+    }
+
+    #[test]
     fn the_sweep_of_an_ended_session_stops_its_sshfs_and_the_server_that_left_its_group() {
         use std::os::unix::process::CommandExt;
         let point = format!("{}/{}/test-{}/p", super::me().home, crate::mount::workdir::ROOT, std::process::id());
         let server = format!("perl -e 'use POSIX; POSIX::setsid(); exec {{\"/bin/sh\"}} \"go-nfsv4\", \"-c\", \"sleep 30; :\", \"--volname\", \"claudette\", $ARGV[0]' '{point}' & sleep 30; :");
         let mut sshfs = Command::new("/bin/sh").arg0("sshfs").args(["-c", &server, "-f", "-o", "slave,uid=1", ":/", &point]).process_group(0).spawn().unwrap();
         let group = sshfs.id() as i32;
-        let find = || survey().0.into_iter().find(|p| served(p) == Some((Server::Nfs, point.as_str())));
+        let find = || survey().into_iter().flat_map(|(procs, _)| procs).find(|p| served(p) == Some((Server::Nfs, point.as_str())) && p.pgid == p.pid);
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut found = find();
         while found.is_none() && Instant::now() < deadline {

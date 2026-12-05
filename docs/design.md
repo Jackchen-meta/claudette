@@ -54,6 +54,11 @@ machine, and `sshfs -o passive` mounts it there. claude runs in the mounted proj
   whose mount point is a workspace folder or a run's `/tmp/claudette-<run>.*`, whose parent is gone
   (PPID 1), and that has run for at least a minute; and it force-unmounts those folders when
   nothing serves them. An sshfs started by hand, or mounting anywhere else, is left alone.
+- A sweep removes nothing it can't account for. It lists the mounts before the processes, so a
+  mount that appears in between is listed with its server, and it skips everything when `ps` or
+  `mount` is missing, fails or lists nothing it can read. Just before forcing each folder it lists
+  them again and leaves the folder if it is no longer mounted or a server it isn't stopping now
+  serves it, such as a session that started meanwhile in the same workspace folder.
 
 Through the mount the remote claude loads the project's settings, skills, commands, agents and
 output styles itself, and `@` mentions and autocomplete show your files. Its own file and shell work
