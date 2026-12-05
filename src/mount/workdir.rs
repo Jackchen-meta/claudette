@@ -107,6 +107,7 @@ const MACOS_PROFILE: &str = r#"(version 1)
 (allow file-read* (subpath (string-append (param "HOME") "/.local")) (subpath (string-append (param "HOME") "/Library/Preferences")) (subpath (param "HELPER")))"#;
 
 const MOUNT_ENDED: &str = "'claudette: a mount of this machine ended on the remote machine (sshfs exited); claude can no longer read the project or save its transcript there'";
+const STORE_ENDED: &str = "'claudette: the mount of the plugin store ended on the remote machine (sshfs exited); claude plugin can no longer read it'";
 
 pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
     let Delivered { sftp, user, sessions, plugins, config, desktop, links, .. } = delivered;
@@ -166,7 +167,7 @@ pub fn mount(cwd: &Path, forwards: &Forwards, delivered: &Delivered) -> Script {
     setup.extend(mounts.iter().map(|(point, prefix)| wait_line(point, prefix)));
     setup.push("for d in \"$L\".moved.*; do [ -d \"$d\" ] && cp -Rn \"$d\"/. \"$T.sessions\"/ && rm -rf \"$d\"; done".to_owned());
     let points: Vec<&str> = mounts.iter().map(|(point, _)| *point).collect();
-    setup.push(watch_line(&points));
+    setup.push(watch_line(&points, MOUNT_ENDED));
     setup.push("export CLAUDE_CONFIG_DIR=\"$T.config\" CLAUDE_SECURESTORAGE_CONFIG_DIR=".to_owned());
     setup.extend(["if command -v bwrap >/dev/null 2>&1; then".to_owned(), "  exec 9>\"$T.bwrap\"; set -- bwrap --info-fd 9 --dev-bind / /".to_owned()]);
     setup.extend(
@@ -237,7 +238,7 @@ fn seconds(d: Duration) -> String {
     format!("{}", d.as_secs_f64())
 }
 
-fn watch_line(points: &[&str]) -> String {
+fn watch_line(points: &[&str], ended: &str) -> String {
     let servers: String = (0..points.len()).map(|i| format!("N{i}=$(pgrep -P \"$P{i}\" 2>/dev/null | tr '\\n' ' '); ")).collect();
     let forced = |i: usize, point: &str| format!("kill $N{i} 2>/dev/null; ( {} ) >/dev/null 2>&1 & ", force_unmount_line(point));
     let abandoned: String = points.iter().enumerate().map(|(i, point)| forced(i, point)).collect();
@@ -246,7 +247,7 @@ fn watch_line(points: &[&str]) -> String {
         .enumerate()
         .map(|(i, point)| {
             format!(
-                "if [ -n \"$P{i}\" ] && ended \"$P{i}\" \"$N{i}\"; then kill $P{i} 2>/dev/null; {forced}[ -e \"$T.ending\" ] || {{ if [ -t 2 ]; then : >\"$T.unmounted\"; else echo {MOUNT_ENDED} >&2; fi; }}; P{i}=; fi; ",
+                "if [ -n \"$P{i}\" ] && ended \"$P{i}\" \"$N{i}\"; then kill $P{i} 2>/dev/null; {forced}[ -e \"$T.ending\" ] || {{ if [ -t 2 ]; then : >\"$T.unmounted\"; else echo {ended} >&2; fi; }}; P{i}=; fi; ",
                 forced = forced(i, point)
             )
         })
@@ -279,17 +280,26 @@ pub fn store(forwards: &Forwards, store: &str) -> Script {
     let dir = shell_quote(&store_dir(&forwards.run));
     let mut setup = vec![
         format!("T={}", run_prefix(&forwards.run)),
+        "WATCH=".to_owned(),
         "mkdir -m 700 \"$T.store\" || exit 1".to_owned(),
         "O=passive,uid=$(id -u),gid=$(id -g),cache=no,entry_timeout=0,negative_timeout=0,attr_timeout=0".to_owned(),
         "[ \"$(uname)\" = Darwin ] && O=\"$O,nolocalcaches,noappledouble,volname=claudette-plugins\"".to_owned(),
     ];
     setup.extend(sshfs_lines(crate::helper::relay_command(store), "\"$T.store\"", "\"$T.store", "$O", 0));
     setup.push(wait_line("\"$T.store\"", "\"$T.store"));
+    setup.push(watch_line(&["\"$T.store\""], STORE_ENDED));
     setup.push(format!("export CLAUDE_CONFIG_DIR={dir}/config CLAUDE_SECURESTORAGE_CONFIG_DIR="));
     setup.push(format!("cd {dir}/project || exit 1"));
-    let mut remove = vec!["\"$T.store.fifo\"".to_owned(), "\"$T.store.err\"".to_owned()];
+    let mut remove: Vec<String> = ["\"$T.store.fifo\"", "\"$T.store.err\"", "\"$T.ending\"", "\"$T.unmounted\""].map(str::to_owned).to_vec();
     remove.extend(forwards.list.iter().map(|f| shell_quote(&f.remote)).chain(forwards.files.iter().map(|f| shell_quote(&f.remote))));
-    let cleanup = ["cd /".to_owned(), unmount_line("\"$T.store\""), "rmdir \"$T.store\" 2>/dev/null".to_owned(), format!("rm -f {}", remove.join(" "))];
+    let cleanup = [
+        "touch \"$T.ending\"; kill $WATCH 2>/dev/null".to_owned(),
+        format!("[ -e \"$T.unmounted\" ] && echo {STORE_ENDED} >&2"),
+        "cd /".to_owned(),
+        unmount_line("\"$T.store\""),
+        "rmdir \"$T.store\" 2>/dev/null".to_owned(),
+        format!("rm -f {}", remove.join(" ")),
+    ];
     Script { setup: setup.join("\n"), cleanup: cleanup.join("; "), needs: STORE_NEEDS }
 }
 
@@ -362,7 +372,7 @@ mod tests {
 
     #[test]
     fn stopping_the_mount_watcher_lets_the_session_end_at_once() {
-        let script = format!("sleep 5 & P0=$!; T=/nonexistent/t\n{}\nsleep 0.2; kill $WATCH $P0", watch_line(&["\"$T.point\""]));
+        let script = format!("sleep 5 & P0=$!; T=/nonexistent/t\n{}\nsleep 0.2; kill $WATCH $P0", watch_line(&["\"$T.point\""], MOUNT_ENDED));
         let started = std::time::Instant::now();
         let out = std::process::Command::new("sh").arg("-c").arg(&script).output().expect("sh runs");
         assert!(out.status.success());
@@ -379,7 +389,7 @@ mod tests {
         let script = format!(
             "T={t}\nsh -c 'sleep 30 & sleep 30' & P0=$!\nsh -c 'sleep 30 & sleep 30' & P1=$!\nsleep 0.3\nC0=$(pgrep -P $P0); C1=$(pgrep -P $P1)\n{watch}\nsleep 0.3\n{steps}\nkill -0 $P0 2>/dev/null && echo alive: sshfs\nfor c in $C0 $C1; do kill -0 $c 2>/dev/null && echo alive: server; done\nkill -0 $WATCH 2>/dev/null && echo alive: watcher\nkill $P0 $P1 $C0 $C1 $WATCH 2>/dev/null; true",
             t = shell_quote(base.join("t").to_str().unwrap()),
-            watch = watch_line(&["\"$T.project\"", "\"$T.config\""]),
+            watch = watch_line(&["\"$T.project\"", "\"$T.config\""], MOUNT_ENDED),
         );
         let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
         let out = std::process::Command::new("sh").arg("-c").arg(&script).env("PATH", path).output().unwrap();
@@ -405,6 +415,43 @@ mod tests {
         assert_eq!(stdout, "");
         assert!(!stderr.contains("a mount of this machine ended"), "{stderr}");
         assert_eq!(unmounted, [format!("-u -z {}.config", t.display()), format!("-u -z {}.project", t.display())]);
+    }
+
+    #[test]
+    fn a_plugin_command_whose_store_server_dies_gets_the_store_unmounted_instead_of_hanging() {
+        let base = crate::ssh::tests::tempdir();
+        let fake = base.join("bin");
+        std::fs::create_dir(&fake).unwrap();
+        let q = |p: &std::path::Path| shell_quote(p.to_str().unwrap());
+        let (log, server) = (base.join("unmounted"), base.join("server"));
+        let tools = [
+            ("fusermount3", format!("echo \"$@\" >>{}", q(&log))),
+            ("sshfs", format!("sleep 60 &\necho $! >{}\nmkdir \"$5/project\"\nsleep 60", q(&server))),
+            ("mount", "for d in \"$(cd /tmp && pwd -P)\"/claudette-*.store; do [ -d \"$d/project\" ] && echo \"x on $d (fake)\"; done; true".to_owned()),
+            ("helper", "exec cat >/dev/null 2>/dev/null".to_owned()),
+            ("claude", format!("sleep 0.5\nkill $(cat {})\ni=0; until grep -q store {} 2>/dev/null; do i=$((i+1)); [ $i -gt 100 ] && exit 9; sleep 0.05; done", q(&server), q(&log))),
+        ];
+        for (name, body) in tools {
+            std::fs::write(fake.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(fake.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        let forwards = Forwards::new();
+        let config = crate::ssh::tests::config(fake.join("claude").to_str().unwrap(), &["ssh"]);
+        let command = crate::ssh::claude_command(&config, &store(&forwards, "socket"), &[]);
+        let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&command)
+            .env("PATH", path)
+            .env(crate::helper::HELPER_ENV, fake.join("helper"))
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(format!("{}/project", store_dir(&forwards.run)));
+        let _ = std::fs::remove_dir(store_dir(&forwards.run));
+        let _ = std::fs::remove_dir_all(base);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+        assert!(stderr.contains("plugin store"), "{stderr}");
     }
 
     #[test]

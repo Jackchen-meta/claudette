@@ -44,7 +44,9 @@ machine, and `sshfs -o passive` mounts it there. claude runs in the mounted proj
   a hard NFS mount through its own `go-nfsv4`, with no mount option for a timeout, so a read waits
   for as long as that server is gone. Every 2 seconds the run checks each mount's sshfs and, on
   macOS, the `go-nfsv4` it started; when either has died, it stops the other and force-unmounts
-  the mount, so claude's reads there fail instead of waiting.
+  the mount, so claude's reads there fail instead of waiting. The plugin store that
+  `claudette plugin` mounts is watched the same way. The run finds those servers with `pgrep`, so a
+  remote machine without it starts no session.
 - When the run's shell on the remote machine ends, the holder stops whatever it left: the processes
   of its group, the `go-nfsv4` servers they started, which run in sessions of their own, and their
   mounts, then removes the run's files. This covers a shell killed with SIGKILL, whose own cleanup
@@ -90,7 +92,8 @@ Anything else goes to this machine.
 Each connection to a mount's server here is served on a thread of its own, so a file whose read
 blocks (a network disk that stopped answering) holds only that mount, never the session's link or
 its other mounts. Opening a named pipe, a socket or a device through a mount fails at once rather
-than waiting for a writer.
+than waiting for a writer, including the project's settings files, which claudette reads to show
+claude its view of them.
 
 The environment prompt includes the working directory's and its ancestors' memory files. When a
 local Read, Edit, Write or NotebookEdit first touches a file below a working directory, the tool

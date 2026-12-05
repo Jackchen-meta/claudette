@@ -41,6 +41,18 @@ fn reading() -> OpenOptions {
     options
 }
 
+fn read_regular(path: &Path) -> Result<Vec<u8>, StatusCode> {
+    let mut bytes = Vec::new();
+    open_regular(&reading(), path)?.read_to_end(&mut bytes).map_err(|e| io_status(&e))?;
+    Ok(bytes)
+}
+
+fn write_regular(path: &Path, bytes: &[u8]) -> Result<(), StatusCode> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    open_regular(&options, path)?.write_all(bytes).map_err(|e| io_status(&e))
+}
+
 pub(crate) fn io_status(e: &std::io::Error) -> StatusCode {
     match e.kind() {
         std::io::ErrorKind::NotFound => StatusCode::NoSuchFile,
@@ -185,7 +197,7 @@ impl Project {
         }
         if meta.is_file()
             && self.is_settings(local)
-            && let (Some(settings), Ok(bytes)) = (&self.settings, std::fs::read(local))
+            && let (Some(settings), Ok(bytes)) = (&self.settings, read_regular(local))
         {
             attrs.size = Some(settings.view(&bytes).len() as u64);
         }
@@ -277,19 +289,23 @@ impl russh_sftp::server::Handler for Project {
             && self.is_settings(&local)
         {
             let writes = pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
-            let existing = std::fs::read(&local);
-            if existing.is_err() && !pflags.contains(OpenFlags::CREATE) {
+            let existing = match read_regular(&local) {
+                Ok(bytes) => Some(bytes),
+                Err(StatusCode::NoSuchFile) => None,
+                Err(e) => return Err(e),
+            };
+            if existing.is_none() && !pflags.contains(OpenFlags::CREATE) {
                 return Err(StatusCode::NoSuchFile);
             }
-            if existing.is_ok() && pflags.contains(OpenFlags::EXCLUDE) {
+            if existing.is_some() && pflags.contains(OpenFlags::EXCLUDE) {
                 return Err(StatusCode::Failure);
             }
-            let data = match existing {
-                Ok(bytes) if !pflags.contains(OpenFlags::TRUNCATE) => settings.view(&bytes),
+            let data = match &existing {
+                Some(bytes) if !pflags.contains(OpenFlags::TRUNCATE) => settings.view(bytes),
                 _ => Vec::new(),
             };
-            if writes && !local.exists() {
-                std::fs::write(&local, b"").map_err(|e| io_status(&e))?;
+            if writes && existing.is_none() {
+                write_regular(&local, b"")?;
             }
             return Ok(Handle { id, handle: self.handle(Open::Settings { local, data, written: pflags.contains(OpenFlags::TRUNCATE) }) });
         }
@@ -357,7 +373,7 @@ impl russh_sftp::server::Handler for Project {
         if let Some(Open::Settings { local, data, written: true }) = self.handles.remove(&handle)
             && let Some(settings) = &self.settings
         {
-            std::fs::write(&local, settings.restore_file(&data, &local)).map_err(|e| io_status(&e))?;
+            write_regular(&local, &settings.restore_file(&data, &local))?;
         }
         Ok(ok(id))
     }
@@ -433,8 +449,8 @@ impl russh_sftp::server::Handler for Project {
     async fn rename(&mut self, id: u32, oldpath: String, newpath: String) -> Result<Status, Self::Error> {
         let (from, to) = (self.writable(&oldpath)?, self.writable(&newpath)?);
         if let Some(settings) = self.settings.as_ref().filter(|_| self.is_settings(&to)) {
-            let written = std::fs::read(&from).map_err(|e| io_status(&e))?;
-            std::fs::write(&to, settings.restore_file(&written, &to)).map_err(|e| io_status(&e))?;
+            let written = read_regular(&from)?;
+            write_regular(&to, &settings.restore_file(&written, &to))?;
             std::fs::remove_file(&from).map_err(|e| io_status(&e))?;
             return Ok(ok(id));
         }
@@ -730,7 +746,7 @@ impl Plugins {
         if relative == Path::new(plugins::MANIFEST) {
             return Ok(plugin.manifest_view(&self.callbacks));
         }
-        let bytes = std::fs::read(local).map_err(|e| io_status(&e))?;
+        let bytes = read_regular(local)?;
         Ok(self.callbacks.plugin_view(&bytes, &plugin.env()))
     }
 
@@ -1249,6 +1265,28 @@ mod tests {
         assert_eq!(read, Some(StatusCode::OpUnsupported));
         assert!(write.is_some());
         assert!(file);
+    }
+
+    #[test]
+    fn settings_files_that_are_named_pipes_fail_at_once_instead_of_holding_the_mount() {
+        let (dir, _) = project();
+        let mut p = Project::new(&dir, Some(Arc::new(Callbacks::new(&dir))), true).unwrap();
+        for pipe in [".claude/settings.json", ".claude/settings.local.json"] {
+            nix::unistd::mkfifo(&dir.join(pipe), nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let results = runtime.block_on(async {
+                let read = p.open(1, "/.claude/settings.json".into(), READ, FileAttributes::empty()).await.err();
+                let write = p.open(2, "/.claude/settings.local.json".into(), create(), FileAttributes::empty()).await.err();
+                (read, write)
+            });
+            let _ = tx.send(results);
+        });
+        let (read, write) = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the open came back");
+        assert_eq!(read, Some(StatusCode::OpUnsupported));
+        assert_eq!(write, Some(StatusCode::OpUnsupported));
     }
 
     #[tokio::test]
